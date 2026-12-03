@@ -39,6 +39,7 @@ import org.dolphinemu.dolphinemu.R
 import org.dolphinemu.dolphinemu.databinding.ActivityEmulationBinding
 import org.dolphinemu.dolphinemu.databinding.DialogInputAdjustBinding
 import org.dolphinemu.dolphinemu.databinding.DialogNfcFiguresManagerBinding
+import org.dolphinemu.dolphinemu.features.autotune.AutoTuneController
 import org.dolphinemu.dolphinemu.features.infinitybase.InfinityConfig
 import org.dolphinemu.dolphinemu.features.infinitybase.model.Figure
 import org.dolphinemu.dolphinemu.features.infinitybase.ui.FigureSlot
@@ -86,6 +87,8 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
     private var riivolution = false
     private var launchSystemMenu = false
     private var menuToastShown = false
+    private var autoTuneRequested = false
+    private var autoTuneController: AutoTuneController? = null
 
     private var skylanderData = Skylander(-1, -1, "Slot")
     private var infinityFigureData = Figure(-1, "Position")
@@ -207,6 +210,7 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
             hasUserPausedEmulation =
                 intent.getBooleanExtra(EXTRA_USER_PAUSED_EMULATION, false)
             menuToastShown = false
+            autoTuneRequested = intent.getBooleanExtra(EXTRA_AUTOTUNE, false)
             isActivityRecreated = false
         } else {
             isActivityRecreated = true
@@ -350,14 +354,34 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
             emulationFragment?.refreshInputOverlay()
 
             updateDisplaySettings()
+
+            startAutoTuneOnce()
         } catch (_: IllegalStateException) {
             // Most likely the core delivered an onTitleChanged while emulation was shutting down.
             // Let's just ignore it, since we're about to shut down anyway.
         }
     }
 
+    // Runs after a successful boot. A tuning session only starts when the user asked for one from
+    // the game's properties; otherwise a previously saved result is applied, if there is one.
+    private fun startAutoTuneOnce() {
+        if (autoTuneController != null)
+            return
+
+        val controller = AutoTuneController(applicationContext, NativeLibrary.GetCurrentGameID())
+        autoTuneController = controller
+
+        if (autoTuneRequested) {
+            autoTuneRequested = false
+            controller.startTuning()
+        } else {
+            controller.applySaved()
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        autoTuneController?.stop()
         settings.close()
     }
 
@@ -1060,6 +1084,7 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
 
         const val EXTRA_SELECTED_GAMES = "SelectedGames"
         const val EXTRA_RIIVOLUTION = "Riivolution"
+        const val EXTRA_AUTOTUNE = "AutoTune"
         const val EXTRA_SYSTEM_MENU = "SystemMenu"
         const val EXTRA_USER_PAUSED_EMULATION = "sUserPausedEmulation"
         const val EXTRA_MENU_TOAST_SHOWN = "MenuToastShown"
@@ -1125,26 +1150,41 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
         }
 
         @JvmStatic
-        fun launch(activity: FragmentActivity, filePaths: Array<String>, riivolution: Boolean, fromIntent: Boolean = false) {
+        fun launch(
+            activity: FragmentActivity,
+            filePaths: Array<String>,
+            riivolution: Boolean,
+            fromIntent: Boolean = false,
+            autoTune: Boolean = false
+        ) {
             if (ignoreLaunchRequests)
                 return
 
-            performLaunchChecks(activity, fromIntent) { launchWithoutChecks(activity, filePaths, riivolution) }
+            performLaunchChecks(activity, fromIntent) {
+                launchWithoutChecks(activity, filePaths, riivolution, autoTune)
+            }
         }
 
         @JvmStatic
-        fun launch(activity: FragmentActivity, filePath: String, riivolution: Boolean, fromIntent: Boolean = false) =
-            launch(activity, arrayOf(filePath), riivolution, fromIntent)
+        fun launch(
+            activity: FragmentActivity,
+            filePath: String,
+            riivolution: Boolean,
+            fromIntent: Boolean = false,
+            autoTune: Boolean = false
+        ) = launch(activity, arrayOf(filePath), riivolution, fromIntent, autoTune)
 
         private fun launchWithoutChecks(
             activity: FragmentActivity,
             filePaths: Array<String>,
-            riivolution: Boolean
+            riivolution: Boolean,
+            autoTune: Boolean
         ) {
             ignoreLaunchRequests = true
             val launcher = Intent(activity, EmulationActivity::class.java)
             launcher.putExtra(EXTRA_SELECTED_GAMES, filePaths)
             launcher.putExtra(EXTRA_RIIVOLUTION, riivolution)
+            launcher.putExtra(EXTRA_AUTOTUNE, autoTune)
             activity.startActivity(launcher)
         }
 

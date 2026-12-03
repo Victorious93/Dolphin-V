@@ -11,6 +11,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.dolphinemu.dolphinemu.DolphinApplication
 import org.dolphinemu.dolphinemu.R
 import org.dolphinemu.dolphinemu.activities.ConvertActivity
+import org.dolphinemu.dolphinemu.activities.EmulationActivity
 import org.dolphinemu.dolphinemu.features.cheats.ui.CheatsActivity
 import org.dolphinemu.dolphinemu.features.riivolution.ui.RiivolutionBootActivity
 import org.dolphinemu.dolphinemu.features.settings.model.Settings
@@ -74,6 +75,12 @@ class GamePropertiesDialog : DialogFragment() {
 
         itemsBuilder.add(R.string.properties_edit_game_settings) { _, _ ->
             SettingsActivity.launch(requireContext(), MenuTag.SETTINGS, gameId, revision, isWii)
+        }
+
+        if (isDisc) {
+            itemsBuilder.add(R.string.properties_autotune) { _, _ ->
+                EmulationActivity.launch(requireActivity(), path, false, autoTune = true)
+            }
         }
 
         itemsBuilder.add(R.string.properties_edit_cheats) { _, _ ->
