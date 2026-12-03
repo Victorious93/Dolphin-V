@@ -394,6 +394,13 @@ object NativeLibrary {
     external fun IsRunningAndUnpaused(): Boolean
 
     /**
+     * Returns the current emulation speed as a ratio, where 1.0 is full speed. This is a
+     * read-only host performance metric and is 0.0 until the core has a measurement.
+     */
+    @JvmStatic
+    external fun GetEmulationSpeed(): Double
+
+    /**
      * Returns true if emulation is fully shut down.
      */
     @JvmStatic
