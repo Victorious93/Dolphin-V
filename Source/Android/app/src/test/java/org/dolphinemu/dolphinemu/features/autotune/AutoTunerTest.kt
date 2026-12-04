@@ -139,4 +139,66 @@ class AutoTunerTest {
         assertEquals(costs.sorted(), costs)
         assertTrue(ladder.all { it.efbScale in 1..6 && it.msaa in listOf(1, 2, 4, 8) && it.anisotropy in 0..4 })
     }
+
+    @Test
+    fun normalizerScalesByTheSpeedLimit() {
+        assertEquals(1.0, SpeedNormalizer.normalize(0.5, 0.5)!!)
+        assertTrue(Math.abs(SpeedNormalizer.normalize(0.45, 0.5)!! - 0.9) < 1e-9)
+        assertTrue(Math.abs(SpeedNormalizer.normalize(1.0, 2.0)!! - 0.5) < 1e-9)
+    }
+
+    @Test
+    fun normalizerRejectsSamplesItCannotJudge() {
+        assertEquals(null, SpeedNormalizer.normalize(1.0, 0.0), "unlimited speed")
+        assertEquals(null, SpeedNormalizer.normalize(1.0, -1.0), "negative limit")
+        assertEquals(null, SpeedNormalizer.normalize(1.0, Double.NaN))
+        assertEquals(null, SpeedNormalizer.normalize(Double.NaN, 1.0))
+        assertEquals(null, SpeedNormalizer.normalize(Double.POSITIVE_INFINITY, 1.0))
+    }
+
+    @Test
+    fun halfSpeedLimitIsNotMistakenForLag() {
+        // A device that holds full speed at its 50% limit reads 0.5 raw. Normalized it must fit
+        // exactly like the same device at a 100% limit; unnormalized it looks hopelessly slow.
+        val limit = 0.5
+        val normalized = run(startIndex = 2) { i ->
+            SpeedNormalizer.normalize(limit * gpuBound(12.0)(i), limit)!!
+        }.first
+        assertEquals(Outcome.FITTED, normalized.outcome)
+        assertEquals(3, normalized.index)
+
+        val raw = run(startIndex = 2) { i -> limit * gpuBound(12.0)(i) }.first
+        assertEquals(Outcome.NOT_ACHIEVABLE, raw.outcome, "this is the bug normalization fixes")
+    }
+
+    @Test
+    fun everyLevelChangeAndTheEndCarryTheWindowThatCausedIt() {
+        val tuner = AutoTuner(ladder, 2)
+        val first = tuner.initialStep()
+        assertEquals(null, first.report, "no window has been measured yet")
+
+        var current = first.index
+        var t = 0L
+        val steps = mutableListOf<Step>()
+        while (steps.none { it is Step.Done } && t < 30 * 60_000L) {
+            val step = tuner.onSample(gpuBound(12.0)(current), t)
+            if (step !is Step.Continue)
+                steps += step
+            if (step is Step.Apply)
+                current = step.index
+            t += 1000
+        }
+
+        assertTrue(steps.last() is Step.Done)
+        for (step in steps) {
+            val report = when (step) {
+                is Step.Apply -> step.report
+                is Step.Done -> step.report
+                Step.Continue -> null
+            }
+            assertTrue(report != null, "step $step has no report")
+            assertTrue(report!!.stats.samples >= AutoTuner.Config().minSamplesPerWindow)
+            assertEquals(ladder[report.index], report.level)
+        }
+    }
 }

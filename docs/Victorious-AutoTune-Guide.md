@@ -1,22 +1,28 @@
 # Victorious Framework: Auto-Tune Guide (living document)
 
-Last synchronized with: first implementation commit on branch `ccr-134a09ae-e7ogzi`.
+Last synchronized with: the follow-up fix PR after the first merge (`badba7a8` on `master`).
 Confidence labels: **[Certain]** verified directly, **[Likely]** strong inference, **[Guessing]** assumption.
-
-## 1. Current status
 
 | Item | Status |
 | --- | --- |
-| Finished | Pure decision logic (`AutoTuner`, `TuneLadder`, `DeviceTier`) and its 10 unit tests |
-| In progress | On-device verification of everything that touches Android or native code |
+| Finished | Tuner logic (`AutoTuner`, `TuneLadder`, `DeviceTier`, `SpeedNormalizer`) with 14 unit tests; CI workflow; speed-limit and interruption fixes |
+| In progress | On-device bug testing (see section 6) |
 | Deferred | CPU-side and accuracy tuning (blocked by policy, see section 4); GPU-driver-aware tiers; thermal awareness |
 | Abandoned | None |
 
-**[Certain]** The unit tests were compiled with `-Werror` and run on a JVM and passed (10 of 10).
+**[Certain]** Verified by GitHub Actions on the first merge: the JVM unit tests pass, and `:app:assembleDebug` builds the full app, native code included, and produces a debug APK. Everything the first version did compile.
 
-**[Certain]** None of the following has been compiled or run, because the build container has no Android SDK or NDK: `DeviceProfiler`, `AutoTuneStore`, `AutoTuneController`, the `EmulationActivity` and `GamePropertiesDialog` edits, the `NativeLibrary.GetEmulationSpeed` binding, and the C++ JNI function in `MainAndroid.cpp`. Treat all of it as untested until it has been built and run on a phone.
+**[Certain]** Not verified by anything: how the tuner behaves on a real phone. No test has run the controller, the store, the activity hook or the JNI getter. Compiling proves none of it works.
 
-**[Certain]** C++ formatting was not checked with the project's formatter. The repo wants clang-format 19.1; the container has 18.1.3, which rejects the project's `.clang-format`. The JNI addition follows its neighbors by hand and stays under 100 columns.
+**[Certain]** C++ formatting is unchecked against the project's formatter (it wants clang-format 19.1; the sandbox had 18.1.3). The one JNI function follows its neighbors by hand.
+
+**Bugs found by re-reading against the native config code, and their fixes:**
+
+1. **Speed limit confused the tuner.** `GetSpeed()` is a ratio, and the app has its own speed-limit setting. At a 50% limit full speed reads 0.5 and looked like lag. Fixed: `SpeedNormalizer` divides by the configured limit, and samples are skipped (with one log line) when the limit is unlimited or invalid. A test shows the unnormalized failure and the normalized fit.
+2. **Rotating the phone left a half-finished run.** `EmulationActivity` declares no `configChanges`, so rotation recreates it and the controller was lost mid-run with no result saved. Fixed: when a run is interrupted while the game keeps running, the settings from before the run are restored and the user is told. **[Likely]** This works; it is Android-only code that no test exercises.
+3. **Per-window logging** was missing. Every finished window now logs its level, median, low-decile speed, sample count and verdict, so calibration data comes straight from `adb logcat | grep AutoTune`.
+
+**Checked and found not to be a problem:** tuned values go to the runtime config layer, which `BootManager` clears when emulation ends, and the app's save-on-stop writes only the base layer. **[Certain]** from the source: the tuned values cannot leak into the global config.
 
 ## 2. What it does
 
@@ -32,7 +38,8 @@ All new code is in `Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/f
 | --- | --- | --- |
 | `TuneLevel.kt` | none | `TuneLevel` (resolution, MSAA, anisotropy) and `TuneLadder.LEVELS`, ordered cheapest to costliest |
 | `DeviceTier.kt` | none | `LOW`/`MID`/`HIGH`, RAM and core-count classifier, starting rung per tier |
-| `AutoTuner.kt` | none | State machine: feed it speed samples and a clock, it returns `Continue`, `Apply(level)` or `Done(result)` |
+| `AutoTuner.kt` | none | State machine: feed it speed samples and a clock, it returns `Continue`, `Apply(level)` or `Done(result)`; steps carry the finished window's report |
+| `SpeedNormalizer.kt` | none | Converts measured speed to a ratio of the configured speed limit; null when it cannot be judged |
 | `DeviceProfiler.kt` | yes | Reads RAM, cores, SoC model and system build into a `Profile` with a fingerprint |
 | `AutoTuneStore.kt` | yes | Saved result per game ID in `SharedPreferences` (`victorious_autotune`) |
 | `AutoTuneController.kt` | yes | Main-thread loop: samples speed, applies levels, saves results, shows toasts |
@@ -74,7 +81,8 @@ Other decisions:
 
 ## 5. Maintenance procedures
 
-- **Run the logic tests** with no Android SDK: compile `TuneLevel.kt`, `DeviceTier.kt`, `AutoTuner.kt` and `src/test/.../AutoTunerTest.kt` with a Kotlin compiler and run with JUnit 4. In the Android build, `./gradlew :app:testDebugUnitTest` should pick the test up (**[Likely]**, not run).
+- **Run the logic tests** with no Android SDK: compile `TuneLevel.kt`, `DeviceTier.kt`, `AutoTuner.kt`, `SpeedNormalizer.kt` and `src/test/.../AutoTunerTest.kt` with a Kotlin compiler and run with JUnit 4. In the Android build, `./gradlew :app:testDebugUnitTest` runs them; CI does exactly that on every push and pull request (**[Certain]**, `.github/workflows/android-build.yml`).
+- **CI** also assembles the debug APK and uploads it as the `victorious-dolphin-debug-apk` artifact. The APK job validates the Gradle wrapper before fetching submodules, because the validator rejects a sample wrapper inside `Externals/SDL`; do not reorder those steps.
 - **Change the ladder** by editing `TuneLadder.LEVELS` only. Keep it ordered cheapest to costliest; `ladderIsStrictlyOrderedByCost` and the value-range assertion will catch mistakes. Saved results whose level is no longer on the ladder are discarded by `AutoTuneStore.load`.
 - **Change thresholds** in `AutoTuner.Config` and `DeviceTier.classify`, then update the tests that encode them.
 - **Reset a game's result** by clearing the app's `victorious_autotune` preferences (there is no per-game reset UI yet).
@@ -82,12 +90,25 @@ Other decisions:
 
 ## 6. Remaining work
 
-1. Build the app and confirm it compiles (Kotlin and the JNI function).
-2. Confirm on a phone that `GetEmulationSpeed()` returns about 1.0 at full speed and that changing the three settings through `LAYER_CURRENT` mid-game actually changes the picture and cost. **[Guessing]** This works live as it does on desktop, but it is unverified.
-3. Confirm `isOverridden` is false for a game with no custom settings, since a shipped game config that sets one of the three keys would make tuning skip that game.
-4. Confirm the toast and the in-game flow feel acceptable, and that the activity-recreation path (rotation) does not break the controller. After recreation a tuning run is not resumed; it falls back to apply-saved.
-5. Calibrate the ladder and thresholds on at least one low-end and one high-end phone.
-6. Add a visible result in the game's properties (last level, outcome, date) and a reset action.
+Bug testing on a real phone is the main item. Install the debug APK from the latest CI run, then:
+
+1. **Regression:** launch games normally with no saved result; behavior and settings screens must be unchanged.
+2. **Menu:** the Auto-Tune item appears for disc games and not for WiiWare.
+3. **Tuning runs:** one GPU-bound game (expect a fitted result) and one CPU-bound game (expect the "limited by the CPU" message after about two windows).
+4. **Custom settings:** a game with its own resolution, MSAA or filtering set must skip tuning and show the toast.
+5. **Saved result:** relaunch a tuned game; the saved level must apply.
+6. **Speed limit:** run a tune with the emulation speed set to 50%; it must judge against 50%, not 100%.
+7. **Interruption:** pause mid-tune, and rotate the phone mid-tune; rotation must restore the earlier settings and show the toast.
+8. **Capture** the toast text, the phone model and `adb logcat | grep AutoTune` for every run.
+
+Open questions that only a phone can answer:
+
+- **[Guessing]** Changing the three settings mid-game takes effect live as on desktop.
+- **[Guessing]** The 5 s settle time is enough after a resolution or MSAA change; if pipeline and texture rebuilds stutter longer, good rungs will be marked as failing and the tuner will undershoot. The per-window log shows this.
+- **[Likely]** The in-game settings screen shows the three tuned settings as overridden for that session.
+- After an interrupted run, a previously saved result is not re-applied in the recreated activity, because the restored values already count as an override. Re-run Auto-Tune, or relaunch the game.
+- Calibrate the ladder and thresholds on at least one low-end and one high-end phone.
+- Add a visible result in the game's properties (last level, outcome, date) and a reset action.
 
 ## 7. Future improvements
 

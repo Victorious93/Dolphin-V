@@ -27,7 +27,15 @@ class AutoTuner(
         val plateauGain: Double = 0.03,
     )
 
-    data class WindowStats(val median: Double, val low: Double, val passed: Boolean)
+    data class WindowStats(
+        val median: Double,
+        val low: Double,
+        val samples: Int,
+        val passed: Boolean,
+    )
+
+    /** What one finished measurement window saw, for logging and calibration. */
+    data class WindowReport(val index: Int, val level: TuneLevel, val stats: WindowStats)
 
     enum class Outcome {
         /** A rung that holds full speed was found. */
@@ -41,8 +49,12 @@ class AutoTuner(
 
     sealed interface Step {
         data object Continue : Step
-        data class Apply(val index: Int, val level: TuneLevel) : Step
-        data class Done(val result: Result) : Step
+
+        /** Switch to [level]. [report] is the window that led here, null for the first level. */
+        data class Apply(val index: Int, val level: TuneLevel, val report: WindowReport? = null) :
+            Step
+
+        data class Done(val result: Result, val report: WindowReport) : Step
     }
 
     private val tested = LinkedHashMap<Int, WindowStats>()
@@ -83,34 +95,38 @@ class AutoTuner(
         val stats = summarize(samples)
         samples.clear()
         tested[currentIndex] = stats
-        return decide(currentIndex, stats, nowMs).also { if (it is Step.Done) finished = true }
+        val report = WindowReport(currentIndex, levels[currentIndex], stats)
+        return decide(currentIndex, stats, nowMs, report).also {
+            if (it is Step.Done)
+                finished = true
+        }
     }
 
-    private fun decide(index: Int, stats: WindowStats, nowMs: Long): Step {
+    private fun decide(index: Int, stats: WindowStats, nowMs: Long, report: WindowReport): Step {
         if (stats.passed) {
             val best = maxOf(bestPassing ?: index, index)
             bestPassing = best
             val next = index + 1
             return if (next < levels.size && next !in tested)
-                moveTo(next, nowMs)
+                moveTo(next, nowMs, report)
             else
-                done(best, Outcome.FITTED)
+                done(best, Outcome.FITTED, report)
         }
 
         val best = bestPassing
         // We climbed past a rung that worked and this one did not: keep the one that worked.
         if (best != null)
-            return done(best, Outcome.FITTED)
+            return done(best, Outcome.FITTED, report)
 
         // Lowering quality barely helped, so the limit is not what these settings control.
         val higher = tested[index + 1]
         if (higher != null && stats.median - higher.median < config.plateauGain)
-            return done(bestEffort(), Outcome.NOT_ACHIEVABLE)
+            return done(bestEffort(), Outcome.NOT_ACHIEVABLE, report)
 
         if (index == 0)
-            return done(bestEffort(), Outcome.NOT_ACHIEVABLE)
+            return done(bestEffort(), Outcome.NOT_ACHIEVABLE, report)
 
-        return moveTo(index - 1, nowMs)
+        return moveTo(index - 1, nowMs, report)
     }
 
     /** Highest-quality rung whose median is within the plateau tolerance of the best median. */
@@ -121,19 +137,19 @@ class AutoTuner(
             .maxOf { it.key }
     }
 
-    private fun moveTo(index: Int, nowMs: Long): Step {
+    private fun moveTo(index: Int, nowMs: Long, report: WindowReport): Step {
         currentIndex = index
         settleUntilMs = nowMs + config.settleMs
-        return Step.Apply(index, levels[index])
+        return Step.Apply(index, levels[index], report)
     }
 
-    private fun done(index: Int, outcome: Outcome) =
-        Step.Done(Result(index, levels[index], outcome))
+    private fun done(index: Int, outcome: Outcome, report: WindowReport) =
+        Step.Done(Result(index, levels[index], outcome), report)
 
     private fun summarize(values: List<Double>): WindowStats {
         val sorted = values.sorted()
         val median = sorted[sorted.size / 2]
         val low = sorted[(sorted.size * 0.10).toInt().coerceAtMost(sorted.size - 1)]
-        return WindowStats(median, low, low >= config.passSpeed)
+        return WindowStats(median, low, sorted.size, low >= config.passSpeed)
     }
 }
