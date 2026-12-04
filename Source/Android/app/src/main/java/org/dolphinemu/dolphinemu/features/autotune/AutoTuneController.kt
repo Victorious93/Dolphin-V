@@ -9,9 +9,11 @@ import android.os.SystemClock
 import android.widget.Toast
 import org.dolphinemu.dolphinemu.NativeLibrary
 import org.dolphinemu.dolphinemu.R
+import org.dolphinemu.dolphinemu.features.settings.model.FloatSetting
 import org.dolphinemu.dolphinemu.features.settings.model.IntSetting
 import org.dolphinemu.dolphinemu.features.settings.model.NativeConfig
 import org.dolphinemu.dolphinemu.utils.Log
+import java.util.Locale
 
 /**
  * Victorious Framework auto-tune controller. Runs on the main thread while a game is running.
@@ -31,6 +33,10 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
 
     private var tuner: AutoTuner? = null
     private var running = false
+
+    // What was in effect before tuning wrote anything, so an interrupted run can put it back.
+    private var originalLevel: TuneLevel? = null
+    private var warnedUnjudgeableSpeed = false
 
     private val tick = object : Runnable {
         override fun run() {
@@ -63,6 +69,7 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
             TuneLadder.LEVELS,
             profile.tier.startIndex(TuneLadder.LEVELS.size)
         )
+        originalLevel = currentLevel()
         tuner = newTuner
         apply(newTuner.initialStep().level)
 
@@ -89,27 +96,77 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
         apply(entry.level)
     }
 
+    /**
+     * Stops sampling. If a tuning run was still in progress while the game keeps running, which
+     * happens when the activity is recreated (for example by rotating the phone), the settings
+     * from before the run are restored; otherwise the game would stay on whatever rung was being
+     * tried, with no result saved.
+     */
     fun stop() {
+        val interrupted = tuner != null
+        tuner = null
         running = false
         handler.removeCallbacks(tick)
-    }
 
-    private fun onSample(speed: Double) {
-        val activeTuner = tuner ?: return
-
-        when (val step = activeTuner.onSample(speed, SystemClock.elapsedRealtime())) {
-            AutoTuner.Step.Continue -> {}
-            is AutoTuner.Step.Apply -> {
-                Log.info("[AutoTune] $gameId: trying ${step.level}")
-                apply(step.level)
-            }
-            is AutoTuner.Step.Done -> finish(step.result)
+        if (interrupted && NativeLibrary.IsRunning()) {
+            originalLevel?.let { apply(it) }
+            Log.info("[AutoTune] $gameId: interrupted, restored ${originalLevel}")
+            toast(R.string.autotune_interrupted)
         }
     }
 
+    private fun onSample(measuredSpeed: Double) {
+        val activeTuner = tuner ?: return
+
+        // Judge speed against the configured limit, not against a fixed 100%.
+        val speedLimit = FloatSetting.MAIN_EMULATION_SPEED.float.toDouble()
+        val speed = SpeedNormalizer.normalize(measuredSpeed, speedLimit)
+        if (speed == null) {
+            if (!warnedUnjudgeableSpeed) {
+                warnedUnjudgeableSpeed = true
+                Log.info(
+                    "[AutoTune] $gameId: waiting, speed limit $speedLimit gives no target to judge by"
+                )
+            }
+            return
+        }
+        warnedUnjudgeableSpeed = false
+
+        val step = activeTuner.onSample(speed, SystemClock.elapsedRealtime())
+        when (step) {
+            AutoTuner.Step.Continue -> {}
+            is AutoTuner.Step.Apply -> {
+                logWindow(step.report)
+                Log.info("[AutoTune] $gameId: trying ${step.level}")
+                apply(step.level)
+            }
+            is AutoTuner.Step.Done -> {
+                logWindow(step.report)
+                finish(step.result)
+            }
+        }
+    }
+
+    private fun logWindow(report: AutoTuner.WindowReport?) {
+        report ?: return
+        val stats = report.stats
+        Log.info(
+            "[AutoTune] $gameId: window level=${report.index} (${report.level}) " +
+                String.format(
+                    Locale.ROOT,
+                    "median=%.3f low=%.3f samples=%d passed=%b",
+                    stats.median,
+                    stats.low,
+                    stats.samples,
+                    stats.passed
+                )
+        )
+    }
+
     private fun finish(result: AutoTuner.Result) {
-        stop()
+        // Clear the tuner first so stop() does not treat a finished run as interrupted.
         tuner = null
+        stop()
 
         apply(result.level)
         AutoTuneStore.save(
@@ -133,6 +190,12 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
 
     private fun controlledSettingsAlreadySet(): Boolean =
         CONTROLLED_SETTINGS.any { it.isOverridden }
+
+    private fun currentLevel() = TuneLevel(
+        IntSetting.GFX_EFB_SCALE.int,
+        IntSetting.GFX_MSAA.int,
+        IntSetting.GFX_ENHANCE_MAX_ANISOTROPY.int
+    )
 
     private fun apply(level: TuneLevel) {
         IntSetting.GFX_EFB_SCALE.setInt(NativeConfig.LAYER_CURRENT, level.efbScale)

@@ -544,6 +544,7 @@
     <string name="autotune_fitted">Victorious Auto-Tune finished: %1$s. Saved for this game on this device.</string>
     <string name="autotune_not_achievable">Victorious Auto-Tune: this game is not reaching full speed whatever the resolution. The limit is probably the CPU, which Auto-Tune does not change. Kept: %1$s.</string>
     <string name="autotune_blocked_custom">Auto-Tune skipped: this game already has its own resolution, anti-aliasing or filtering settings. Use Clear Game Settings to let Auto-Tune manage them.</string>
+    <string name="autotune_interrupted">Victorious Auto-Tune was interrupted, so your previous settings were restored. Start it again from the game\'s properties.</string>
     <string name="autotune_stale">Saved Auto-Tune results are from a different system version and were not applied. Run Auto-Tune again from the game\'s properties.</string>
     <string name="properties_edit_cheats">Edit Cheats</string>
     <string name="properties_clear_game_settings">Clear Game Settings and Cheats</string>
