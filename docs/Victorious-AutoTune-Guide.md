@@ -1,11 +1,11 @@
 # Victorious Framework: Auto-Tune Guide (living document)
 
-Last synchronized with: the follow-up fix PR after the first merge (`badba7a8` on `master`).
+Last synchronized with: the result-viewer follow-up, on top of `261eaff9` on `master`.
 Confidence labels: **[Certain]** verified directly, **[Likely]** strong inference, **[Guessing]** assumption.
 
 | Item | Status |
 | --- | --- |
-| Finished | Tuner logic (`AutoTuner`, `TuneLadder`, `DeviceTier`, `SpeedNormalizer`) with 14 unit tests; CI workflow; speed-limit and interruption fixes |
+| Finished | Tuner logic (`AutoTuner`, `TuneLadder`, `DeviceTier`, `SpeedNormalizer`) with 14 unit tests; CI workflow; speed-limit and interruption fixes; result viewer and reset in game properties |
 | In progress | On-device bug testing (see section 6) |
 | Deferred | CPU-side and accuracy tuning (blocked by policy, see section 4); GPU-driver-aware tiers; thermal awareness |
 | Abandoned | None |
@@ -48,7 +48,7 @@ Integration points outside that folder:
 
 - `NativeLibrary.GetEmulationSpeed()` (Kotlin) bound to a JNI function in `jni/MainAndroid.cpp` that returns `PerformanceMetrics::GetSpeed()`. It is a read-only host metric where 1.0 means full speed.
 - `EmulationActivity`: new `EXTRA_AUTOTUNE` intent extra, an `autoTune` launch parameter (default false, so existing callers are unchanged), and `startAutoTuneOnce()` called from `onTitleChanged()`, which runs after a successful boot.
-- `GamePropertiesDialog`: the new menu item, shown for discs only.
+- `GamePropertiesDialog`: two menu items, shown for discs only: **Auto-Tune Performance (Victorious)** starts a tuning run, and **Auto-Tune Result (Victorious)** shows the saved level, outcome and date, says when the result is stale and will not be applied, and offers **Clear Result**.
 - `strings.xml`: six strings, all prefixed `autotune_` or `properties_autotune`.
 - `app/build.gradle.kts`: `testImplementation("junit:junit:4.13.2")`.
 
@@ -85,7 +85,7 @@ Other decisions:
 - **CI** also assembles the debug APK and uploads it as the `victorious-dolphin-debug-apk` artifact. The APK job validates the Gradle wrapper before fetching submodules, because the validator rejects a sample wrapper inside `Externals/SDL`; do not reorder those steps.
 - **Change the ladder** by editing `TuneLadder.LEVELS` only. Keep it ordered cheapest to costliest; `ladderIsStrictlyOrderedByCost` and the value-range assertion will catch mistakes. Saved results whose level is no longer on the ladder are discarded by `AutoTuneStore.load`.
 - **Change thresholds** in `AutoTuner.Config` and `DeviceTier.classify`, then update the tests that encode them.
-- **Reset a game's result** by clearing the app's `victorious_autotune` preferences (there is no per-game reset UI yet).
+- **Reset a game's result** from the game's properties: **Auto-Tune Result (Victorious)**, then **Clear Result**.
 - **Commits and PR titles** on this repo must contain the robot emoji, per `AGENTS.md`. Upstream Dolphin does not accept AI-authored pull requests, so keep this work on the fork.
 
 ## 6. Remaining work
@@ -99,7 +99,8 @@ Bug testing on a real phone is the main item. Install the debug APK from the lat
 5. **Saved result:** relaunch a tuned game; the saved level must apply.
 6. **Speed limit:** run a tune with the emulation speed set to 50%; it must judge against 50%, not 100%.
 7. **Interruption:** pause mid-tune, and rotate the phone mid-tune; rotation must restore the earlier settings and show the toast.
-8. **Capture** the toast text, the phone model and `adb logcat | grep AutoTune` for every run.
+8. **Result viewer:** after a tune, open **Auto-Tune Result (Victorious)** in the game's properties; it must show the level, outcome and date, and **Clear Result** must make the next launch skip apply-saved. **[Likely]** The game ID the dialog uses and the one the controller saves under are the same string (both are the disc's game ID); check that the viewer finds the result right after a tune.
+9. **Capture** the toast text, the phone model and `adb logcat | grep AutoTune` for every run.
 
 Open questions that only a phone can answer:
 
@@ -108,7 +109,6 @@ Open questions that only a phone can answer:
 - **[Likely]** The in-game settings screen shows the three tuned settings as overridden for that session.
 - After an interrupted run, a previously saved result is not re-applied in the recreated activity, because the restored values already count as an override. Re-run Auto-Tune, or relaunch the game.
 - Calibrate the ladder and thresholds on at least one low-end and one high-end phone.
-- Add a visible result in the game's properties (last level, outcome, date) and a reset action.
 
 ## 7. Future improvements
 
