@@ -540,6 +540,14 @@
     <string name="properties_system_update">Perform System Update</string>
     <string name="properties_edit_game_settings">Edit Game Settings</string>
     <string name="properties_autotune">Auto-Tune Performance (Victorious)</string>
+    <string name="properties_autotune_result">Auto-Tune Result (Victorious)</string>
+    <string name="autotune_result_none">No Auto-Tune result is saved for this game on this device.</string>
+    <string name="autotune_result_message">Level: %1$s\nOutcome: %2$s\nTuned: %3$s</string>
+    <string name="autotune_outcome_fitted">Holds full speed</string>
+    <string name="autotune_outcome_not_achievable">Not reaching full speed; the limit is probably the CPU</string>
+    <string name="autotune_result_stale">This result is from a different system version, so it is not applied. Run Auto-Tune again.</string>
+    <string name="autotune_result_clear">Clear Result</string>
+    <string name="autotune_result_cleared">Auto-Tune result cleared.</string>
     <string name="autotune_started">Victorious Auto-Tune: keep playing normally. It measures for a minute or two, and the picture may change while it works.</string>
     <string name="autotune_fitted">Victorious Auto-Tune finished: %1$s. Saved for this game on this device.</string>
     <string name="autotune_not_achievable">Victorious Auto-Tune: this game is not reaching full speed whatever the resolution. The limit is probably the CPU, which Auto-Tune does not change. Kept: %1$s.</string>

@@ -12,6 +12,9 @@ import org.dolphinemu.dolphinemu.DolphinApplication
 import org.dolphinemu.dolphinemu.R
 import org.dolphinemu.dolphinemu.activities.ConvertActivity
 import org.dolphinemu.dolphinemu.activities.EmulationActivity
+import org.dolphinemu.dolphinemu.features.autotune.AutoTuneStore
+import org.dolphinemu.dolphinemu.features.autotune.AutoTuner
+import org.dolphinemu.dolphinemu.features.autotune.DeviceProfiler
 import org.dolphinemu.dolphinemu.features.cheats.ui.CheatsActivity
 import org.dolphinemu.dolphinemu.features.riivolution.ui.RiivolutionBootActivity
 import org.dolphinemu.dolphinemu.features.settings.model.Settings
@@ -25,6 +28,8 @@ import org.dolphinemu.dolphinemu.utils.AlertDialogItemsBuilder
 import org.dolphinemu.dolphinemu.utils.DirectoryInitialization
 import org.dolphinemu.dolphinemu.utils.Log
 import java.io.File
+import java.text.DateFormat
+import java.util.Date
 
 class GamePropertiesDialog : DialogFragment() {
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
@@ -81,6 +86,10 @@ class GamePropertiesDialog : DialogFragment() {
             itemsBuilder.add(R.string.properties_autotune) { _, _ ->
                 EmulationActivity.launch(requireActivity(), path, false, autoTune = true)
             }
+
+            itemsBuilder.add(R.string.properties_autotune_result) { _, _ ->
+                showAutoTuneResult(gameId)
+            }
         }
 
         itemsBuilder.add(R.string.properties_edit_cheats) { _, _ ->
@@ -98,6 +107,49 @@ class GamePropertiesDialog : DialogFragment() {
         )
         itemsBuilder.applyToBuilder(builder)
         return builder.create()
+    }
+
+    private fun showAutoTuneResult(gameId: String) {
+        val context = requireContext()
+        val builder = MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.properties_autotune_result)
+
+        val entry = AutoTuneStore.load(gameId)
+        if (entry == null) {
+            builder.setMessage(R.string.autotune_result_none)
+                .setPositiveButton(R.string.ok, null)
+                .show()
+            return
+        }
+
+        val outcome = context.getString(
+            when (entry.outcome) {
+                AutoTuner.Outcome.FITTED -> R.string.autotune_outcome_fitted
+                AutoTuner.Outcome.NOT_ACHIEVABLE -> R.string.autotune_outcome_not_achievable
+            }
+        )
+        val date = DateFormat.getDateTimeInstance().format(Date(entry.tunedAtMs))
+        val isCurrent = entry.fingerprint == DeviceProfiler.profile(context).fingerprint
+
+        val message = StringBuilder(
+            context.getString(
+                R.string.autotune_result_message,
+                entry.level.toString(),
+                outcome,
+                date
+            )
+        )
+        if (!isCurrent)
+            message.append("\n\n").append(context.getString(R.string.autotune_result_stale))
+
+        builder.setMessage(message.toString())
+            .setPositiveButton(R.string.ok, null)
+            .setNegativeButton(R.string.autotune_result_clear) { _, _ ->
+                AutoTuneStore.clear(gameId)
+                Toast.makeText(context, R.string.autotune_result_cleared, Toast.LENGTH_SHORT)
+                    .show()
+            }
+            .show()
     }
 
     private fun clearGameSettingsWithConfirmation(gameId: String) {
