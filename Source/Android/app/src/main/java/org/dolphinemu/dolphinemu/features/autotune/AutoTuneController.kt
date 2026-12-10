@@ -37,6 +37,7 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
     // What was in effect before tuning wrote anything, so an interrupted run can put it back.
     private var originalLevel: TuneLevel? = null
     private var warnedUnjudgeableSpeed = false
+    private var tuningStartedAtMs = 0L
 
     private val tick = object : Runnable {
         override fun run() {
@@ -50,6 +51,16 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
 
             if (NativeLibrary.IsRunningAndUnpaused())
                 onSample(NativeLibrary.GetEmulationSpeed())
+
+            // The tuner cannot give up by itself when no usable samples ever arrive, for example
+            // with an unlimited speed limit, so end a run that has gone on far too long.
+            if (tuner != null &&
+                SystemClock.elapsedRealtime() - tuningStartedAtMs > MAX_TUNING_MS
+            ) {
+                Log.info("[AutoTune] $gameId: no result after ${MAX_TUNING_MS / 1000} s, giving up")
+                abandonTuning(R.string.autotune_timed_out)
+                return
+            }
 
             if (running)
                 handler.postDelayed(this, SAMPLE_INTERVAL_MS)
@@ -70,6 +81,7 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
             profile.tier.startIndex(TuneLadder.LEVELS.size)
         )
         originalLevel = currentLevel()
+        tuningStartedAtMs = SystemClock.elapsedRealtime()
         tuner = newTuner
         apply(newTuner.initialStep().level)
 
@@ -85,7 +97,8 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
 
         if (entry.fingerprint != profile.fingerprint) {
             Log.info("[AutoTune] $gameId: saved result is for a different system build, ignoring")
-            toast(R.string.autotune_stale)
+            if (staleNotified.add(gameId))
+                toast(R.string.autotune_stale)
             return
         }
 
@@ -103,15 +116,23 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
      * tried, with no result saved.
      */
     fun stop() {
-        val interrupted = tuner != null
+        if (tuner != null)
+            abandonTuning(R.string.autotune_interrupted)
+
+        running = false
+        handler.removeCallbacks(tick)
+    }
+
+    /** Ends an unfinished run and, if the game is still running, puts the old settings back. */
+    private fun abandonTuning(messageId: Int) {
         tuner = null
         running = false
         handler.removeCallbacks(tick)
 
-        if (interrupted && NativeLibrary.IsRunning()) {
+        if (NativeLibrary.IsRunning()) {
             originalLevel?.let { apply(it) }
-            Log.info("[AutoTune] $gameId: interrupted, restored ${originalLevel}")
-            toast(R.string.autotune_interrupted)
+            Log.info("[AutoTune] $gameId: abandoned, restored $originalLevel")
+            toast(messageId)
         }
     }
 
@@ -209,6 +230,12 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
 
     companion object {
         private const val SAMPLE_INTERVAL_MS = 1000L
+
+        // A normal run takes about two and a half minutes; this leaves room for pausing.
+        private const val MAX_TUNING_MS = 15 * 60 * 1000L
+
+        // Games whose stale result was already announced since the app process started.
+        private val staleNotified = HashSet<String>()
 
         private val CONTROLLED_SETTINGS = listOf(
             IntSetting.GFX_EFB_SCALE,
