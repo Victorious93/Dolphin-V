@@ -1,11 +1,11 @@
 # Victorious Framework: Auto-Tune Guide (living document)
 
-Last synchronized with: the result-viewer follow-up, on top of `261eaff9` on `master`.
+Last synchronized with: the bug-testing pass, on top of `a8be4bbf` on `master`.
 Confidence labels: **[Certain]** verified directly, **[Likely]** strong inference, **[Guessing]** assumption.
 
 | Item | Status |
 | --- | --- |
-| Finished | Tuner logic (`AutoTuner`, `TuneLadder`, `DeviceTier`, `SpeedNormalizer`) with 14 unit tests; CI workflow; speed-limit and interruption fixes; result viewer and reset in game properties |
+| Finished | Tuner logic (`AutoTuner`, `TuneLadder`, `DeviceTier`, `SpeedNormalizer`) with 17 unit tests, including a randomized invariant test; CI workflow; speed-limit and interruption fixes; result viewer and reset in game properties |
 | In progress | On-device bug testing (see section 6) |
 | Deferred | CPU-side and accuracy tuning (blocked by policy, see section 4); GPU-driver-aware tiers; thermal awareness |
 | Abandoned | None |
@@ -20,7 +20,16 @@ Confidence labels: **[Certain]** verified directly, **[Likely]** strong inferenc
 
 1. **Speed limit confused the tuner.** `GetSpeed()` is a ratio, and the app has its own speed-limit setting. At a 50% limit full speed reads 0.5 and looked like lag. Fixed: `SpeedNormalizer` divides by the configured limit, and samples are skipped (with one log line) when the limit is unlimited or invalid. A test shows the unnormalized failure and the normalized fit.
 2. **Rotating the phone left a half-finished run.** `EmulationActivity` declares no `configChanges`, so rotation recreates it and the controller was lost mid-run with no result saved. Fixed: when a run is interrupted while the game keeps running, the settings from before the run are restored and the user is told. **[Likely]** This works; it is Android-only code that no test exercises.
-3. **Per-window logging** was missing. Every finished window now logs its level, median, low-decile speed, sample count and verdict, so calibration data comes straight from `adb logcat | grep AutoTune`.
+3. **A run could never end.** If no usable speed sample ever arrived (for example with the speed limit set to unlimited), the tuner waited forever behind a "keep playing" toast. Fixed: the controller gives up after 15 minutes, restores the earlier settings and says why. A test documents that the tuner alone cannot give up.
+4. **The skip message was misleading.** 8 of the 1,887 shipped game-config files set MSAA or anisotropy, so those games always count as overridden and tuning skips them; "Clear Game Settings" cannot remove a built-in config. The message now says the settings may come from a built-in config and that clearing removes only the user's own.
+5. **The "different system build" toast repeated on every launch.** It now shows once per game per app process.
+6. **Per-window logging** was missing. Every finished window now logs its level, median, low-decile speed, sample count and verdict, so calibration data comes straight from `adb logcat -s Dolphin:I | grep AutoTune`.
+
+**Verified without a phone (bug-testing pass):**
+
+- **[Certain]** `Log.info` always calls `android.util.Log.i("Dolphin", ...)`, so `adb logcat -s Dolphin:I | grep AutoTune` shows the tuner's lines.
+- **[Certain]** 3,000 random devices (non-monotonic per-rung speeds, noise, dropped samples, random config) satisfy the tuner's invariants: every rung visited at most once and by single steps, a bounded run, FITTED picks the highest passing rung, NOT_ACHIEVABLE only when nothing passed. The test was mutation-checked: it fails when the tuner is deliberately broken in four different ways.
+- **[Likely]** The properties dialog and the running game use the same game ID, because both come from the disc's `GetGameID()`. Confirm on the phone.
 
 **Checked and found not to be a problem:** tuned values go to the runtime config layer, which `BootManager` clears when emulation ends, and the app's save-on-stop writes only the base layer. **[Certain]** from the source: the tuned values cannot leak into the global config.
 
@@ -95,12 +104,13 @@ Bug testing on a real phone is the main item. Install the debug APK from the lat
 1. **Regression:** launch games normally with no saved result; behavior and settings screens must be unchanged.
 2. **Menu:** the Auto-Tune item appears for disc games and not for WiiWare.
 3. **Tuning runs:** one GPU-bound game (expect a fitted result) and one CPU-bound game (expect the "limited by the CPU" message after about two windows).
-4. **Custom settings:** a game with its own resolution, MSAA or filtering set must skip tuning and show the toast.
+4. **Custom settings:** a game with its own resolution, MSAA or filtering set must skip tuning and show the toast. Shipped configs for a handful of titles do the same.
 5. **Saved result:** relaunch a tuned game; the saved level must apply.
 6. **Speed limit:** run a tune with the emulation speed set to 50%; it must judge against 50%, not 100%.
 7. **Interruption:** pause mid-tune, and rotate the phone mid-tune; rotation must restore the earlier settings and show the toast.
 8. **Result viewer:** after a tune, open **Auto-Tune Result (Victorious)** in the game's properties; it must show the level, outcome and date, and **Clear Result** must make the next launch skip apply-saved. **[Likely]** The game ID the dialog uses and the one the controller saves under are the same string (both are the disc's game ID); check that the viewer finds the result right after a tune.
-9. **Capture** the toast text, the phone model and `adb logcat | grep AutoTune` for every run.
+9. **Timeout:** set the emulation speed limit to unlimited and start a tune; after 15 minutes it must give up, restore the old settings and show the toast.
+10. **Capture** the toast text, the phone model and `adb logcat -s Dolphin:I | grep AutoTune` for every run.
 
 Open questions that only a phone can answer:
 
