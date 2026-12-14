@@ -2,7 +2,7 @@
 
 Dolphin-V is the Victorious fork of [dolphin-emu/dolphin](https://github.com/dolphin-emu/dolphin), a GameCube and Wii emulator. The fork adds one feature on Android: per-game **Auto-Tune**. Everything else is upstream Dolphin.
 
-It belongs to the **Victorious Arcade**, the gaming group (with Dolphin-V, Shipwright-Ports-V, Vita3K-Android-V, VictorLink64, victorops-zombies and BOZ), which is separate from the Victorious Fleet: do not add fleet integration (DroidCommand bridges, fleet signing key, fleet index) here.
+It belongs to the **Victorious Arcade**, the gaming group (with Dolphin-V, Shipwright-Ports-V, Vita3K-Android-V, VictorLink64, victorops-zombies, BOZ, VictorBreach and VictorQuest), which is separate from the Victorious Fleet: do not add fleet integration (DroidCommand bridges, fleet signing key, fleet index) here.
 
 ## Read first
 
