@@ -7,7 +7,7 @@ Confidence labels: **[Certain]** verified directly, **[Likely]** strong inferenc
 | --- | --- |
 | Finished | Tuner logic (`AutoTuner`, `TuneLadder`, `DeviceTier`, `SpeedNormalizer`) with 17 unit tests, including a randomized invariant test; CI workflow; speed-limit and interruption fixes; result viewer and reset in game properties; automatic mode, which tunes each game by itself the first time it runs on a phone (`AutoTuneLaunchPolicy`, 8 unit tests); thermal pause (`ThermalGate`, `AutoTuner.restartWindow`, 5 unit tests); fingerprint that includes the video backend and custom GPU driver (`DeviceFingerprint`, 5 unit tests) |
 | In progress | On-device bug testing (see section 6) |
-| Next | Telling CPU-bound from GPU-bound directly (section 7) |
+| Next | On-device testing (section 6); nothing else can be built responsibly before its results |
 | Deferred | CPU-side and accuracy tuning (blocked by policy, see section 4) |
 | Abandoned | None |
 
@@ -160,6 +160,6 @@ Open questions that only a phone can answer:
 
 ## 7. Future improvements
 
-- Tell CPU-bound from GPU-bound directly by comparing `GetSpeed()` with `GetMaxSpeed()` instead of inferring it from the plateau.
+- ~~Tell CPU-bound from GPU-bound directly by comparing `GetSpeed()` with `GetMaxSpeed()`.~~ Ruled out. **[Certain]** from `PerformanceMetrics::CountPerformanceMarker`: max speed divides emulated time by wall time minus throttle sleep only (`CountThrottleSleep`, called from `CoreTiming`). Time the CPU thread spends waiting on the GPU counts as work, and a game that is not reaching full speed does not throttle-sleep at all, so max speed equals speed whether the CPU or the GPU is the limit. The plateau test stays the way to tell. A real split would need per-thread busy time from the native side, which is new native instrumentation and should wait for phone data showing the plateau test gets it wrong.
 - Optional background re-tune prompt when a saved result goes stale.
 - Any CPU-side tuning, only if the maintainers' policy is clarified and a human supplies the values.
