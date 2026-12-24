@@ -5,9 +5,9 @@ Confidence labels: **[Certain]** verified directly, **[Likely]** strong inferenc
 
 | Item | Status |
 | --- | --- |
-| Finished | Tuner logic (`AutoTuner`, `TuneLadder`, `DeviceTier`, `SpeedNormalizer`) with 17 unit tests, including a randomized invariant test; CI workflow; speed-limit and interruption fixes; result viewer and reset in game properties; automatic mode, which tunes each game by itself the first time it runs on a phone (`AutoTuneLaunchPolicy`, 8 unit tests) |
+| Finished | Tuner logic (`AutoTuner`, `TuneLadder`, `DeviceTier`, `SpeedNormalizer`) with 17 unit tests, including a randomized invariant test; CI workflow; speed-limit and interruption fixes; result viewer and reset in game properties; automatic mode, which tunes each game by itself the first time it runs on a phone (`AutoTuneLaunchPolicy`, 8 unit tests); thermal pause (`ThermalGate`, `AutoTuner.restartWindow`, 5 unit tests) |
 | In progress | On-device bug testing (see section 6) |
-| Next | Thermal awareness; GPU-driver-aware fingerprint; telling CPU-bound from GPU-bound directly (section 7) |
+| Next | GPU-driver-aware fingerprint; telling CPU-bound from GPU-bound directly (section 7) |
 | Deferred | CPU-side and accuracy tuning (blocked by policy, see section 4) |
 | Abandoned | None |
 
@@ -58,6 +58,15 @@ If no rung holds full speed, or lowering quality stops helping, the tuner says s
 - The switch and the counts live in a separate preferences file (`victorious_autotune_settings`), not in the results file whose keys are game IDs, and not in Dolphin's native config.
 - **[Guessing]** Two attempts and default-on were chosen by reasoning; change `MAX_AUTOMATIC_ATTEMPTS` or `AutoTuneStore.AUTOMATIC_DEFAULT` and the tests that encode them.
 
+### Thermal pause
+
+Each sample first checks `PowerManager.getCurrentThermalStatus()` (Android 10 and later; older phones report unknown and never pause).
+
+- **Light and moderate** throttling are measured through: they are what a phone does in a long session, so a result measured through them holds in real play.
+- **Severe and above** pause measurement, with one toast per run. When the phone cools, `AutoTuner.restartWindow` throws away the samples of the window in progress and waits the 5 s settle time before measuring the same rung again, so no window mixes speeds from before and after the pause. Paused time still counts toward the 15-minute limit.
+- Every window log line ends with `thermal=<status>`.
+- **[Guessing]** Pausing at severe rather than moderate was chosen by reasoning; it is `ThermalGate.PAUSE_AT`.
+
 ## 3. Architecture
 
 All new code is in `Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/autotune/`.
@@ -67,6 +76,7 @@ All new code is in `Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/f
 | `TuneLevel.kt` | none | `TuneLevel` (resolution, MSAA, anisotropy) and `TuneLadder.LEVELS`, ordered cheapest to costliest |
 | `DeviceTier.kt` | none | `LOW`/`MID`/`HIGH`, RAM and core-count classifier, starting rung per tier |
 | `AutoTuner.kt` | none | State machine: feed it speed samples and a clock, it returns `Continue`, `Apply(level)` or `Done(result)`; steps carry the finished window's report |
+| `ThermalGate.kt` | none | Which Android thermal statuses pause measurement |
 | `SpeedNormalizer.kt` | none | Converts measured speed to a ratio of the configured speed limit; null when it cannot be judged |
 | `DeviceProfiler.kt` | yes | Reads RAM, cores, SoC model and system build into a `Profile` with a fingerprint |
 | `AutoTuneStore.kt` | yes | Saved result per game ID in `SharedPreferences` (`victorious_autotune`); automatic switch and per-game automatic-run counts in `victorious_autotune_settings` |
@@ -133,7 +143,8 @@ Bug testing on a real phone is the main item. Install the debug APK from the lat
 8. **Interruption:** pause mid-tune, and rotate the phone mid-tune; rotation must restore the earlier settings and show the toast.
 9. **Result viewer:** after a tune, open **Auto-Tune Result (Victorious)** in the game's properties; it must show the level, outcome and date, and **Clear Result** must make the next launch skip apply-saved. **[Likely]** The game ID the dialog uses and the one the controller saves under are the same string (both are the disc's game ID); check that the viewer finds the result right after a tune.
 10. **Timeout:** set the emulation speed limit to unlimited and start a tune; after 15 minutes it must give up, restore the old settings and show the toast.
-11. **Capture** the toast text, the phone model and `adb logcat -s Dolphin:I | grep AutoTune` for every run.
+11. **Thermal pause:** on a phone that heats up, play a demanding game until `thermal=severe` shows in the log; the pause toast must show once, and after cooling the log must say it measures the level again.
+12. **Capture** the toast text, the phone model and `adb logcat -s Dolphin:I | grep AutoTune` for every run.
 
 Open questions that only a phone can answer:
 
@@ -146,7 +157,6 @@ Open questions that only a phone can answer:
 ## 7. Future improvements
 
 - Tell CPU-bound from GPU-bound directly by comparing `GetSpeed()` with `GetMaxSpeed()` instead of inferring it from the plateau.
-- Pause tuning or lower the ladder when the phone throttles (`PowerManager` thermal status).
 - Fold the Vulkan driver version into the fingerprint so a driver update triggers a re-tune without an OS update.
 - Optional background re-tune prompt when a saved result goes stale.
 - Any CPU-side tuning, only if the maintainers' policy is clarified and a human supplies the values.
