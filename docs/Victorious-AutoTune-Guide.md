@@ -1,13 +1,14 @@
 # Victorious Framework: Auto-Tune Guide (living document)
 
-Last synchronized with: the bug-testing pass, on top of `a8be4bbf` on `master`.
+Last synchronized with: automatic mode (first-launch tuning), on top of `1ae9772` on `master`.
 Confidence labels: **[Certain]** verified directly, **[Likely]** strong inference, **[Guessing]** assumption.
 
 | Item | Status |
 | --- | --- |
-| Finished | Tuner logic (`AutoTuner`, `TuneLadder`, `DeviceTier`, `SpeedNormalizer`) with 17 unit tests, including a randomized invariant test; CI workflow; speed-limit and interruption fixes; result viewer and reset in game properties |
+| Finished | Tuner logic (`AutoTuner`, `TuneLadder`, `DeviceTier`, `SpeedNormalizer`) with 17 unit tests, including a randomized invariant test; CI workflow; speed-limit and interruption fixes; result viewer and reset in game properties; automatic mode, which tunes each game by itself the first time it runs on a phone (`AutoTuneLaunchPolicy`, 8 unit tests) |
 | In progress | On-device bug testing (see section 6) |
-| Deferred | CPU-side and accuracy tuning (blocked by policy, see section 4); GPU-driver-aware tiers; thermal awareness |
+| Next | Thermal awareness; GPU-driver-aware fingerprint; telling CPU-bound from GPU-bound directly (section 7) |
+| Deferred | CPU-side and accuracy tuning (blocked by policy, see section 4) |
 | Abandoned | None |
 
 **[Certain]** Verified by GitHub Actions on the first merge: the JVM unit tests pass, and `:app:assembleDebug` builds the full app, native code included, and produces a debug APK. Everything the first version did compile.
@@ -39,6 +40,24 @@ The user opens a disc game's properties and picks **Auto-Tune Performance (Victo
 
 If no rung holds full speed, or lowering quality stops helping, the tuner says so instead of pretending: the game is limited by something these settings do not control, most likely the CPU. **[Likely]** That is the common case for GameCube and Wii emulation on phones, so expect some games to end with that message.
 
+### Automatic mode
+
+**Auto-Tune Games Automatically (Victorious)**, in Settings, Graphics, Enhancements (global settings only), is on by default. When a game finishes booting, `AutoTuneLaunchPolicy.decide` picks one action:
+
+| Situation | Action |
+| --- | --- |
+| Started with **Auto-Tune Performance** from the game's properties | Tune (never limited) |
+| A result is saved for this phone and system build | Apply it |
+| Automatic mode on, nothing current saved, fewer than 2 automatic runs on this fingerprint | Tune automatically, with its own toast saying how to turn it off |
+| A stale result, and automatic mode off or out of tries | Say once that it is stale (as before) |
+| Otherwise | Nothing |
+
+- An automatic run that ends early (rotation, closing the game, the 15-minute timeout) still counts, so a game that never finishes is not retuned on every launch. The interrupted toast says whether it will try again.
+- The count is stored per game with the device fingerprint, so a system update starts it over. **Clear Result** also resets it, so the next launch tunes again.
+- When the game already sets one of the three settings (the user, a game INI or a shipped config), an automatic run is skipped with a log line only, not the toast, because it would repeat on every launch.
+- The switch and the counts live in a separate preferences file (`victorious_autotune_settings`), not in the results file whose keys are game IDs, and not in Dolphin's native config.
+- **[Guessing]** Two attempts and default-on were chosen by reasoning; change `MAX_AUTOMATIC_ATTEMPTS` or `AutoTuneStore.AUTOMATIC_DEFAULT` and the tests that encode them.
+
 ## 3. Architecture
 
 All new code is in `Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/autotune/`.
@@ -50,15 +69,18 @@ All new code is in `Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/f
 | `AutoTuner.kt` | none | State machine: feed it speed samples and a clock, it returns `Continue`, `Apply(level)` or `Done(result)`; steps carry the finished window's report |
 | `SpeedNormalizer.kt` | none | Converts measured speed to a ratio of the configured speed limit; null when it cannot be judged |
 | `DeviceProfiler.kt` | yes | Reads RAM, cores, SoC model and system build into a `Profile` with a fingerprint |
-| `AutoTuneStore.kt` | yes | Saved result per game ID in `SharedPreferences` (`victorious_autotune`) |
+| `AutoTuneStore.kt` | yes | Saved result per game ID in `SharedPreferences` (`victorious_autotune`); automatic switch and per-game automatic-run counts in `victorious_autotune_settings` |
+| `AutoTuneLaunchPolicy.kt` | none | What to do when a game boots: requested run, automatic run, apply saved, report stale, or nothing |
+| `AutoTuneAutomaticSetting.kt` | yes | The automatic switch as an `AbstractBooleanSetting`, backed by `AutoTuneStore` |
 | `AutoTuneController.kt` | yes | Main-thread loop: samples speed, applies levels, saves results, shows toasts |
 
 Integration points outside that folder:
 
 - `NativeLibrary.GetEmulationSpeed()` (Kotlin) bound to a JNI function in `jni/MainAndroid.cpp` that returns `PerformanceMetrics::GetSpeed()`. It is a read-only host metric where 1.0 means full speed.
-- `EmulationActivity`: new `EXTRA_AUTOTUNE` intent extra, an `autoTune` launch parameter (default false, so existing callers are unchanged), and `startAutoTuneOnce()` called from `onTitleChanged()`, which runs after a successful boot.
+- `EmulationActivity`: new `EXTRA_AUTOTUNE` intent extra, an `autoTune` launch parameter (default false, so existing callers are unchanged), and `startAutoTuneOnce()` called from `onTitleChanged()`, which runs after a successful boot and hands the decision to `AutoTuneController.onGameStarted`.
+- `SettingsFragmentPresenter.addEnhanceSettings`: the automatic switch at the top, global settings only.
 - `GamePropertiesDialog`: two menu items, shown for discs only: **Auto-Tune Performance (Victorious)** starts a tuning run, and **Auto-Tune Result (Victorious)** shows the saved level, outcome and date, says when the result is stale and will not be applied, and offers **Clear Result**.
-- `strings.xml`: six strings, all prefixed `autotune_` or `properties_autotune`.
+- `strings.xml`: strings all prefixed `autotune_` or `properties_autotune`.
 - `app/build.gradle.kts`: `testImplementation("junit:junit:4.13.2")`.
 
 ### Tuner algorithm
@@ -101,16 +123,17 @@ Other decisions:
 
 Bug testing on a real phone is the main item. Install the debug APK from the latest CI run, then:
 
-1. **Regression:** launch games normally with no saved result; behavior and settings screens must be unchanged.
-2. **Menu:** the Auto-Tune item appears for disc games and not for WiiWare.
-3. **Tuning runs:** one GPU-bound game (expect a fitted result) and one CPU-bound game (expect the "limited by the CPU" message after about two windows).
-4. **Custom settings:** a game with its own resolution, MSAA or filtering set must skip tuning and show the toast. Shipped configs for a handful of titles do the same.
-5. **Saved result:** relaunch a tuned game; the saved level must apply.
-6. **Speed limit:** run a tune with the emulation speed set to 50%; it must judge against 50%, not 100%.
-7. **Interruption:** pause mid-tune, and rotate the phone mid-tune; rotation must restore the earlier settings and show the toast.
-8. **Result viewer:** after a tune, open **Auto-Tune Result (Victorious)** in the game's properties; it must show the level, outcome and date, and **Clear Result** must make the next launch skip apply-saved. **[Likely]** The game ID the dialog uses and the one the controller saves under are the same string (both are the disc's game ID); check that the viewer finds the result right after a tune.
-9. **Timeout:** set the emulation speed limit to unlimited and start a tune; after 15 minutes it must give up, restore the old settings and show the toast.
-10. **Capture** the toast text, the phone model and `adb logcat -s Dolphin:I | grep AutoTune` for every run.
+1. **Regression:** with automatic mode **off**, launch games normally with no saved result; behavior and settings screens must be unchanged.
+2. **Automatic mode:** with it on (the default), the first launch of an untuned game must show the automatic toast and finish a run; the next launch must apply the result with no toast. Close the game mid-run twice: the first time the toast says it will try again, the second time it does not, and the third launch must not tune. The switch must appear in Settings, Graphics, Enhancements and not in a game's own settings.
+3. **Menu:** the Auto-Tune item appears for disc games and not for WiiWare.
+4. **Tuning runs:** one GPU-bound game (expect a fitted result) and one CPU-bound game (expect the "limited by the CPU" message after about two windows).
+5. **Custom settings:** a game with its own resolution, MSAA or filtering set must skip tuning and show the toast. Shipped configs for a handful of titles do the same.
+6. **Saved result:** relaunch a tuned game; the saved level must apply.
+7. **Speed limit:** run a tune with the emulation speed set to 50%; it must judge against 50%, not 100%.
+8. **Interruption:** pause mid-tune, and rotate the phone mid-tune; rotation must restore the earlier settings and show the toast.
+9. **Result viewer:** after a tune, open **Auto-Tune Result (Victorious)** in the game's properties; it must show the level, outcome and date, and **Clear Result** must make the next launch skip apply-saved. **[Likely]** The game ID the dialog uses and the one the controller saves under are the same string (both are the disc's game ID); check that the viewer finds the result right after a tune.
+10. **Timeout:** set the emulation speed limit to unlimited and start a tune; after 15 minutes it must give up, restore the old settings and show the toast.
+11. **Capture** the toast text, the phone model and `adb logcat -s Dolphin:I | grep AutoTune` for every run.
 
 Open questions that only a phone can answer:
 

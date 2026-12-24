@@ -18,10 +18,12 @@ import java.util.Locale
 /**
  * Victorious Framework auto-tune controller. Runs on the main thread while a game is running.
  *
- * Two modes:
- *  - [startTuning] measures emulation speed while the user plays and walks the host-side quality
- *    ladder with [AutoTuner], then stores the result for this game on this device.
- *  - [applySaved] re-applies a stored result at the start of a later session.
+ * [onGameStarted] picks what to do with [AutoTuneLaunchPolicy]:
+ *  - a tuning run measures emulation speed while the user plays and walks the host-side quality
+ *    ladder with [AutoTuner], then stores the result for this game on this device. It starts when
+ *    the user asks from the game's properties, or by itself in automatic mode when nothing
+ *    current is saved for the game;
+ *  - otherwise a stored result for this phone and system build is re-applied.
  *
  * Values are written to the runtime (current) config layer only. This class never touches the
  * game's INI file, and it refuses to run if any setting it controls is already set by the user,
@@ -33,6 +35,10 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
 
     private var tuner: AutoTuner? = null
     private var running = false
+
+    // Whether the current run started by itself, and how many automatic runs it makes.
+    private var automaticRun = false
+    private var automaticAttempts = 0
 
     // What was in effect before tuning wrote anything, so an interrupted run can put it back.
     private var originalLevel: TuneLevel? = null
@@ -67,14 +73,57 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
         }
     }
 
-    fun startTuning() {
+    /**
+     * Called once after a successful boot. [requested] is true when the user started the game
+     * with Auto-Tune Performance from its properties.
+     */
+    fun onGameStarted(requested: Boolean) {
+        if (gameId.isBlank())
+            return
+
+        val entry = AutoTuneStore.load(gameId)
+        val saved = when {
+            entry == null -> AutoTuneLaunchPolicy.Saved.NONE
+            entry.fingerprint == profile.fingerprint -> AutoTuneLaunchPolicy.Saved.CURRENT
+            else -> AutoTuneLaunchPolicy.Saved.STALE
+        }
+        val automatic = AutoTuneStore.isAutomaticEnabled()
+        val attempts = AutoTuneStore.automaticAttempts(gameId, profile.fingerprint)
+
+        when (AutoTuneLaunchPolicy.decide(requested, automatic, saved, attempts)) {
+            AutoTuneLaunchPolicy.Action.TUNE_REQUESTED -> startTuning(automatic = false)
+            AutoTuneLaunchPolicy.Action.TUNE_AUTOMATIC -> {
+                if (saved == AutoTuneLaunchPolicy.Saved.STALE)
+                    Log.info("[AutoTune] $gameId: saved result is for a different system build, retuning")
+                startTuning(automatic = true)
+            }
+            AutoTuneLaunchPolicy.Action.APPLY_SAVED -> applySaved(entry!!)
+            AutoTuneLaunchPolicy.Action.REPORT_STALE -> {
+                Log.info("[AutoTune] $gameId: saved result is for a different system build, ignoring")
+                if (staleNotified.add(gameId))
+                    toast(R.string.autotune_stale)
+            }
+            AutoTuneLaunchPolicy.Action.NONE -> {}
+        }
+    }
+
+    private fun startTuning(automatic: Boolean) {
         if (running)
             return
 
         if (controlledSettingsAlreadySet()) {
-            toast(R.string.autotune_blocked_custom)
+            // An automatic run stays quiet: the user did not ask for it, and the skip repeats
+            // on every launch of that game.
+            if (automatic)
+                Log.info("[AutoTune] $gameId: settings already set elsewhere, automatic run skipped")
+            else
+                toast(R.string.autotune_blocked_custom)
             return
         }
+
+        automaticRun = automatic
+        if (automatic)
+            automaticAttempts = AutoTuneStore.recordAutomaticAttempt(gameId, profile.fingerprint)
 
         val newTuner = AutoTuner(
             TuneLadder.LEVELS,
@@ -85,23 +134,17 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
         tuner = newTuner
         apply(newTuner.initialStep().level)
 
-        Log.info("[AutoTune] $gameId: ${profile.tier} tier, starting at ${newTuner.initialStep().level}")
-        toast(R.string.autotune_started)
+        Log.info(
+            "[AutoTune] $gameId: ${profile.tier} tier, starting at ${newTuner.initialStep().level}" +
+                if (automatic) " (automatic, attempt $automaticAttempts)" else ""
+        )
+        toast(if (automatic) R.string.autotune_started_automatic else R.string.autotune_started)
 
         running = true
         handler.postDelayed(tick, SAMPLE_INTERVAL_MS)
     }
 
-    fun applySaved() {
-        val entry = AutoTuneStore.load(gameId) ?: return
-
-        if (entry.fingerprint != profile.fingerprint) {
-            Log.info("[AutoTune] $gameId: saved result is for a different system build, ignoring")
-            if (staleNotified.add(gameId))
-                toast(R.string.autotune_stale)
-            return
-        }
-
+    private fun applySaved(entry: AutoTuneStore.Entry) {
         if (controlledSettingsAlreadySet())
             return
 
@@ -116,8 +159,14 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
      * tried, with no result saved.
      */
     fun stop() {
-        if (tuner != null)
-            abandonTuning(R.string.autotune_interrupted)
+        if (tuner != null) {
+            val retries = automaticRun &&
+                AutoTuneLaunchPolicy.canRetryAutomatically(automaticAttempts)
+            abandonTuning(
+                if (retries) R.string.autotune_interrupted_automatic
+                else R.string.autotune_interrupted
+            )
+        }
 
         running = false
         handler.removeCallbacks(tick)

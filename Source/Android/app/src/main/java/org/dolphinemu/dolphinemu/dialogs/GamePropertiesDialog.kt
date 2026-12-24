@@ -146,8 +146,11 @@ class GamePropertiesDialog : DialogFragment() {
             .setPositiveButton(R.string.ok, null)
             .setNegativeButton(R.string.autotune_result_clear) { _, _ ->
                 AutoTuneStore.clear(gameId)
-                Toast.makeText(context, R.string.autotune_result_cleared, Toast.LENGTH_SHORT)
-                    .show()
+                val clearedMessage = if (AutoTuneStore.isAutomaticEnabled())
+                    R.string.autotune_result_cleared_automatic
+                else
+                    R.string.autotune_result_cleared
+                Toast.makeText(context, clearedMessage, Toast.LENGTH_SHORT).show()
             }
             .show()
     }

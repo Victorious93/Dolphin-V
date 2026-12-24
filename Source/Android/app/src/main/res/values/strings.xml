@@ -554,6 +554,11 @@
     <string name="autotune_blocked_custom">Auto-Tune skipped: this game already has its own resolution, anti-aliasing or filtering settings, from you or from a built-in game config, so they were left alone. Clear Game Settings removes only the ones you set.</string>
     <string name="autotune_timed_out">Victorious Auto-Tune gave up: it could not get enough speed measurements. Check that the emulation speed limit is not unlimited, then try again. Your previous settings were restored.</string>
     <string name="autotune_interrupted">Victorious Auto-Tune was interrupted, so your previous settings were restored. Start it again from the game\'s properties.</string>
+    <string name="autotune_automatic">Auto-Tune Games Automatically (Victorious)</string>
+    <string name="autotune_automatic_description">The first time you play a game, measure how it runs on this phone and pick the best resolution, anti-aliasing and filtering that hold full speed. Games with their own settings for these are left alone.</string>
+    <string name="autotune_started_automatic">Victorious Auto-Tune is setting up this game for your phone. Keep playing normally: it measures for a minute or two, and the picture may change while it works. You can turn this off in Settings, Graphics, Enhancements.</string>
+    <string name="autotune_interrupted_automatic">Victorious Auto-Tune was interrupted, so your previous settings were restored. It will try again the next time you start this game.</string>
+    <string name="autotune_result_cleared_automatic">Auto-Tune result cleared. The game will be tuned again the next time you play it.</string>
     <string name="autotune_stale">Saved Auto-Tune results are from a different system version and were not applied. Run Auto-Tune again from the game\'s properties.</string>
     <string name="properties_edit_cheats">Edit Cheats</string>
     <string name="properties_clear_game_settings">Clear Game Settings and Cheats</string>
