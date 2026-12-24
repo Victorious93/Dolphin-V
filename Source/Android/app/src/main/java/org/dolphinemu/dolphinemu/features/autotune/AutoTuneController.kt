@@ -3,8 +3,10 @@
 package org.dolphinemu.dolphinemu.features.autotune
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.widget.Toast
 import org.dolphinemu.dolphinemu.NativeLibrary
@@ -43,6 +45,10 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
     // What was in effect before tuning wrote anything, so an interrupted run can put it back.
     private var originalLevel: TuneLevel? = null
     private var warnedUnjudgeableSpeed = false
+
+    // Measurement is paused while the phone is severely throttled; see ThermalGate.
+    private var thermalPaused = false
+    private var thermalPauseToastShown = false
     private var tuningStartedAtMs = 0L
 
     private val tick = object : Runnable {
@@ -188,6 +194,30 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
     private fun onSample(measuredSpeed: Double) {
         val activeTuner = tuner ?: return
 
+        val thermalStatus = thermalStatus()
+        if (ThermalGate.shouldPause(thermalStatus)) {
+            if (!thermalPaused) {
+                thermalPaused = true
+                Log.info(
+                    "[AutoTune] $gameId: thermal status ${ThermalGate.describe(thermalStatus)}, " +
+                        "pausing measurement"
+                )
+                if (!thermalPauseToastShown) {
+                    thermalPauseToastShown = true
+                    toast(R.string.autotune_thermal_paused)
+                }
+            }
+            return
+        }
+        if (thermalPaused) {
+            thermalPaused = false
+            Log.info(
+                "[AutoTune] $gameId: thermal status ${ThermalGate.describe(thermalStatus)}, " +
+                    "measuring this level again"
+            )
+            activeTuner.restartWindow(SystemClock.elapsedRealtime())
+        }
+
         // Judge speed against the configured limit, not against a fixed 100%.
         val speedLimit = FloatSetting.MAIN_EMULATION_SPEED.float.toDouble()
         val speed = SpeedNormalizer.normalize(measuredSpeed, speedLimit)
@@ -229,7 +259,8 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
                     stats.low,
                     stats.samples,
                     stats.passed
-                )
+                ) +
+                " thermal=${ThermalGate.describe(thermalStatus())}"
         )
     }
 
@@ -256,6 +287,15 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
             AutoTuner.Outcome.NOT_ACHIEVABLE -> R.string.autotune_not_achievable
         }
         toast(messageId, result.level.toString())
+    }
+
+    /** Android's current thermal status, or [ThermalGate.STATUS_UNKNOWN] before Android 10. */
+    private fun thermalStatus(): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
+            return ThermalGate.STATUS_UNKNOWN
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            ?: return ThermalGate.STATUS_UNKNOWN
+        return powerManager.currentThermalStatus
     }
 
     private fun controlledSettingsAlreadySet(): Boolean =

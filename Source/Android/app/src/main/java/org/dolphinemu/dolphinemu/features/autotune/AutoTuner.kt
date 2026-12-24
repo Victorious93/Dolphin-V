@@ -102,6 +102,19 @@ class AutoTuner(
         }
     }
 
+    /**
+     * Throws away the samples of the window in progress and waits [Config.settleMs] before
+     * measuring the same rung again. Used after measurement was paused, for example while the
+     * phone was severely throttled, so one window never mixes speeds from before and after.
+     */
+    fun restartWindow(nowMs: Long) {
+        check(!finished) { "tuner already finished" }
+        samples.clear()
+        if (phaseStartMs == null)
+            return
+        settleUntilMs = maxOf(settleUntilMs!!, nowMs + config.settleMs)
+    }
+
     private fun decide(index: Int, stats: WindowStats, nowMs: Long, report: WindowReport): Step {
         if (stats.passed) {
             val best = maxOf(bestPassing ?: index, index)

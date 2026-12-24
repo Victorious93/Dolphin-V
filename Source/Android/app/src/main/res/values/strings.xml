@@ -559,6 +559,7 @@
     <string name="autotune_started_automatic">Victorious Auto-Tune is setting up this game for your phone. Keep playing normally: it measures for a minute or two, and the picture may change while it works. You can turn this off in Settings, Graphics, Enhancements.</string>
     <string name="autotune_interrupted_automatic">Victorious Auto-Tune was interrupted, so your previous settings were restored. It will try again the next time you start this game.</string>
     <string name="autotune_result_cleared_automatic">Auto-Tune result cleared. The game will be tuned again the next time you play it.</string>
+    <string name="autotune_thermal_paused">Victorious Auto-Tune paused: the phone is too hot to measure fairly. Keep playing; it carries on when the phone cools down.</string>
     <string name="autotune_stale">Saved Auto-Tune results are from a different system version and were not applied. Run Auto-Tune again from the game\'s properties.</string>
     <string name="properties_edit_cheats">Edit Cheats</string>
     <string name="properties_clear_game_settings">Clear Game Settings and Cheats</string>
