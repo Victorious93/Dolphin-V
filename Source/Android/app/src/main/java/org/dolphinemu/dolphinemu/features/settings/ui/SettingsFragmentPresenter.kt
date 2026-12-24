@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 import org.dolphinemu.dolphinemu.NativeLibrary
 import org.dolphinemu.dolphinemu.R
 import org.dolphinemu.dolphinemu.activities.UserDataActivity
+import org.dolphinemu.dolphinemu.features.autotune.AutoTuneAutomaticSetting
 import org.dolphinemu.dolphinemu.features.input.model.ControlGroupEnabledSetting
 import org.dolphinemu.dolphinemu.features.input.model.InputMappingBooleanSetting
 import org.dolphinemu.dolphinemu.features.input.model.InputMappingDoubleSetting
@@ -1657,6 +1658,17 @@ class SettingsFragmentPresenter(
     }
 
     private fun addEnhanceSettings(sl: ArrayList<SettingsItem>) {
+        // Victorious Framework: a global switch, so it is not shown in per-game settings.
+        if (gameId.isNullOrEmpty()) {
+            sl.add(
+                SwitchSetting(
+                    context,
+                    AutoTuneAutomaticSetting,
+                    R.string.autotune_automatic,
+                    R.string.autotune_automatic_description
+                )
+            )
+        }
         sl.add(
             SingleChoiceSetting(
                 context,

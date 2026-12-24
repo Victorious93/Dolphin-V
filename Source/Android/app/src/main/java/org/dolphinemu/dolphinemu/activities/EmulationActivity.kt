@@ -362,8 +362,9 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
         }
     }
 
-    // Runs after a successful boot. A tuning session only starts when the user asked for one from
-    // the game's properties; otherwise a previously saved result is applied, if there is one.
+    // Runs after a successful boot. A tuning session starts when the user asked for one from the
+    // game's properties, or by itself in automatic mode when nothing current is saved for the
+    // game; otherwise a previously saved result is applied, if there is one.
     private fun startAutoTuneOnce() {
         if (autoTuneController != null)
             return
@@ -371,12 +372,9 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
         val controller = AutoTuneController(applicationContext, NativeLibrary.GetCurrentGameID())
         autoTuneController = controller
 
-        if (autoTuneRequested) {
-            autoTuneRequested = false
-            controller.startTuning()
-        } else {
-            controller.applySaved()
-        }
+        val requested = autoTuneRequested
+        autoTuneRequested = false
+        controller.onGameStarted(requested)
     }
 
     override fun onDestroy() {
