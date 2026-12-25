@@ -51,12 +51,12 @@ endif()
 
 # Minimum required versions
 # Toolsets
-set(Xcode_min_version 26.0)
+set(Xcode_min_version 16.0)
 set(MSVC_toolset_min_version 143)
 # Compilers
 set(GCC_min_version 12)
 set(Clang_min_version 18)
-set(AppleClang_min_version 21.0.0)
+set(AppleClang_min_version 16.0.0)
 set(MSVC_min_version 19.32)
 # Standard libraries
 set(libstdc++_min_version 12) # This should match GCC_min_version's major version.
@@ -728,7 +728,8 @@ if(USE_DISCORD_PRESENCE)
 endif()
 
 if(USE_MGBA)
-  dolphin_find_optional_system_library(LIBMGBA Externals/mGBA 0.11)
+  # mGBA releases are outdated and API incompatible. We require a recent HEAD version.
+  dolphin_add_bundled_library(LIBMGBA Externals/mGBA)
 endif()
 
 find_package(SYSTEMD)
