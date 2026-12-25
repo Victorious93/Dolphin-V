@@ -483,10 +483,14 @@ void AchievementManager::DoFrame()
     rc_client_do_frame(m_client);
   }
   auto current_time = std::chrono::steady_clock::now();
-  if (current_time - m_last_rp_time > std::chrono::seconds{10})
+  const int rp_interval = std::max(1, Config::Get(Config::RA_RICH_PRESENCE_INTERVAL));
+  if (current_time - m_last_rp_time > std::chrono::seconds{rp_interval})
   {
     m_last_rp_time = current_time;
+    const RichPresence previous_rp = m_rich_presence;
     rc_client_get_rich_presence_message(m_client, m_rich_presence.data(), RP_SIZE);
+    if (m_rich_presence[0] != '\0' && m_rich_presence != previous_rp)
+      INFO_LOG_FMT(ACHIEVEMENTS, "Rich presence updated: {}", m_rich_presence.data());
     update_event.Trigger(UpdatedItems{.rich_presence = true});
     if (Config::Get(Config::RA_DISCORD_PRESENCE_ENABLED))
       Discord::UpdateDiscordPresence();
@@ -1480,21 +1484,22 @@ void AchievementManager::Request(const rc_api_request_t* request,
         }
 
         rc_api_server_response_t server_response;
-        if (http_response.has_value() && http_response->size() > 0)
+        if (http_response.has_value())
         {
           server_response.body = reinterpret_cast<const char*>(http_response->data());
           server_response.body_length = http_response->size();
           server_response.http_status_code = http_request.GetLastResponseCode();
+          callback(&server_response, callback_data);
         }
         else
         {
-          static constexpr char error_message[] = "Failed HTTP request.";
-          server_response.body = error_message;
-          server_response.body_length = sizeof(error_message);
+          const auto error_message =
+              fmt::format("Failed HTTP request: {}", http_request.GetLastResponseCode());
+          server_response.body = error_message.data();
+          server_response.body_length = error_message.size();
           server_response.http_status_code = RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR;
+          callback(&server_response, callback_data);
         }
-
-        callback(&server_response, callback_data);
       });
 }
 
