@@ -38,6 +38,6 @@ The debug APK is uploaded as `victorious-dolphin-debug-apk`. C++ formatting is n
 - Finished: tuner logic with 17 unit tests, CI, speed-limit and rotation fixes, result viewer and reset, automatic first-launch mode with 8 policy tests, thermal pause with 5 tests, backend- and driver-aware fingerprint with 5 tests.
 - Next: on-device testing. CPU-bound detection through `GetMaxSpeed()` was ruled out (guide section 7).
 - Open: on-device testing. Nothing has run the controller, store, activity hook or JNI getter on a real phone (guide section 6 has the checklist).
-- Not started: any upstream sync. When one happens, do it in its own PR with no Victorious changes mixed in.
+- Upstream sync: last merged in #10 (upstream `232654f2b7`, Dec 24, 2026). Sync with a plain `git merge` of upstream master in its own PR, no Victorious changes mixed in, and merge that PR with a merge commit, not a squash, so history stays shared with upstream.
 
 *Victorious Framework*
