@@ -1,6 +1,6 @@
 # Victorious Framework: Auto-Tune Guide (living document)
 
-Last synchronized with: the upstream sync in #10 (upstream `232654f2b7`), on `master`.
+Last synchronized with: the upstream sync in #12 (upstream `eb282819b2`), on `master`.
 Confidence labels: **[Certain]** verified directly, **[Likely]** strong inference, **[Guessing]** assumption.
 
 | Item | Status |
@@ -130,7 +130,7 @@ Other decisions:
 - **Change the ladder** by editing `TuneLadder.LEVELS` only. Keep it ordered cheapest to costliest; `ladderIsStrictlyOrderedByCost` and the value-range assertion will catch mistakes. Saved results whose level is no longer on the ladder are discarded by `AutoTuneStore.load`.
 - **Change thresholds** in `AutoTuner.Config` and `DeviceTier.classify`, then update the tests that encode them.
 - **Reset a game's result** from the game's properties: **Auto-Tune Result (Victorious)**, then **Clear Result**.
-- **Sync with upstream** with a plain `git merge` of dolphin-emu/dolphin master in its own PR, and merge that PR with a merge commit, not a squash. The last sync (#10, upstream `232654f2b7`) had no conflicts; upstream had not touched `Source/Android`. Upstream now fetches mGBA with CMake FetchContent instead of a submodule.
+- **Sync with upstream** with a plain `git merge` of dolphin-emu/dolphin master in its own PR, and merge that PR with a merge commit, not a squash. The last sync (#12, upstream `eb282819b2`) had no conflicts; upstream changed some Android files but no Auto-Tune file or hook, and `strings.xml` merged automatically. Upstream now fetches mGBA, SDL, libusb, zlib-ng, lz4, glslang and Qt with CMake FetchContent instead of submodules.
 - **Commits and PR titles** on this repo must contain the robot emoji, per `AGENTS.md`. Upstream Dolphin does not accept AI-authored pull requests, so keep this work on the fork.
 
 ## 6. Remaining work
