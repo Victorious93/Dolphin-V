@@ -5,7 +5,7 @@ Confidence labels: **[Certain]** verified directly, **[Likely]** strong inferenc
 
 | Item | Status |
 | --- | --- |
-| Finished | Tuner logic (`AutoTuner`, `TuneLadder`, `DeviceTier`, `SpeedNormalizer`) with 17 unit tests, including a randomized invariant test; CI workflow; speed-limit and interruption fixes; result viewer and reset in game properties; automatic mode, which tunes each game by itself the first time it runs on a phone (`AutoTuneLaunchPolicy`, 8 unit tests); thermal pause (`ThermalGate`, `AutoTuner.restartWindow`, 5 unit tests); fingerprint that includes the video backend and custom GPU driver (`DeviceFingerprint`, 5 unit tests) |
+| Finished | Tuner logic (`AutoTuner`, `TuneLadder`, `DeviceTier`, `SpeedNormalizer`) with 17 unit tests, including a randomized invariant test; CI workflow; speed-limit and interruption fixes; result viewer and reset in game properties; automatic mode, which tunes each game by itself the first time it runs on a phone (`AutoTuneLaunchPolicy`, 8 unit tests); thermal pause (`ThermalGate`, `AutoTuner.restartWindow`, 5 unit tests); fingerprint that includes the video backend and custom GPU driver (`DeviceFingerprint`, 5 unit tests); in-app log sharing (`AutoTuneLog`, 5 unit tests) |
 | In progress | On-device bug testing (see section 6) |
 | Next | On-device testing (section 6); nothing else can be built responsibly before its results |
 | Deferred | CPU-side and accuracy tuning (blocked by policy, see section 4) |
@@ -67,6 +67,10 @@ Each sample first checks `PowerManager.getCurrentThermalStatus()` (Android 10 an
 - Every window log line ends with `thermal=<status>`.
 - **[Guessing]** Pausing at severe rather than moderate was chosen by reasoning; it is `ThermalGate.PAUSE_AT`.
 
+### Sharing the log
+
+Every Auto-Tune log line also goes, with a timestamp, into a bounded log (newest 400 lines, all games). It is saved when a run ends or is abandoned and when the game closes. **Auto-Tune Result (Victorious)** in a game's properties has **Share Log**, which opens Android's share sheet with the text, so a test needs no computer or adb. Each run's log starts with the device fingerprint, RAM and core count; it holds no account or personal data. Nothing is sent anywhere unless the user shares it.
+
 ## 3. Architecture
 
 All new code is in `Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/autotune/`.
@@ -80,6 +84,7 @@ All new code is in `Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/f
 | `SpeedNormalizer.kt` | none | Converts measured speed to a ratio of the configured speed limit; null when it cannot be judged |
 | `DeviceProfiler.kt` | yes | Reads RAM, cores, SoC model, system build, video backend and custom driver into a `Profile` with a fingerprint |
 | `DeviceFingerprint.kt` | none | Builds the fingerprint string |
+| `AutoTuneLog.kt` | none | Bounded list of the newest 400 log lines, saved by `AutoTuneStore` under `log` in `victorious_autotune_settings` when a run ends |
 | `AutoTuneStore.kt` | yes | Saved result per game ID in `SharedPreferences` (`victorious_autotune`); automatic switch and per-game automatic-run counts in `victorious_autotune_settings` |
 | `AutoTuneLaunchPolicy.kt` | none | What to do when a game boots: requested run, automatic run, apply saved, report stale, or nothing |
 | `AutoTuneAutomaticSetting.kt` | yes | The automatic switch as an `AbstractBooleanSetting`, backed by `AutoTuneStore` |
@@ -129,6 +134,7 @@ Other decisions:
 - **CI** also assembles the debug APK and uploads it as the `victorious-dolphin-debug-apk` artifact. The APK job validates the Gradle wrapper before fetching submodules, because the validator rejects a sample wrapper inside `Externals/SDL`; do not reorder those steps.
 - **Change the ladder** by editing `TuneLadder.LEVELS` only. Keep it ordered cheapest to costliest; `ladderIsStrictlyOrderedByCost` and the value-range assertion will catch mistakes. Saved results whose level is no longer on the ladder are discarded by `AutoTuneStore.load`.
 - **Change thresholds** in `AutoTuner.Config` and `DeviceTier.classify`, then update the tests that encode them.
+- **Get the log** from any game's properties: **Auto-Tune Result (Victorious)**, then **Share Log**.
 - **Reset a game's result** from the game's properties: **Auto-Tune Result (Victorious)**, then **Clear Result**.
 - **Sync with upstream** with a plain `git merge` of dolphin-emu/dolphin master in its own PR, and merge that PR with a merge commit, not a squash. The last sync (#12, upstream `eb282819b2`) had no conflicts; upstream changed some Android files but no Auto-Tune file or hook, and `strings.xml` merged automatically. Upstream now fetches mGBA, SDL, libusb, zlib-ng, lz4, glslang and Qt with CMake FetchContent instead of submodules.
 - **Commits and PR titles** on this repo must contain the robot emoji, per `AGENTS.md`. Upstream Dolphin does not accept AI-authored pull requests, so keep this work on the fork.
@@ -149,7 +155,8 @@ Bug testing on a real phone is the main item. Install the debug APK from the lat
 10. **Timeout:** set the emulation speed limit to unlimited and start a tune; after 15 minutes it must give up, restore the old settings and show the toast.
 11. **Thermal pause:** on a phone that heats up, play a demanding game until `thermal=severe` shows in the log; the pause toast must show once, and after cooling the log must say it measures the level again.
 12. **Driver and backend change:** tune a game, then switch the video backend (or pick a custom GPU driver); the next launch must re-tune with automatic mode on.
-13. **Capture** the toast text, the phone model and `adb logcat -s Dolphin:I | grep AutoTune` for every run.
+13. **Share Log:** after a run, open **Auto-Tune Result (Victorious)** and tap **Share Log**; the share sheet must open with recent lines, and after closing and reopening the app the lines must still be there. With no run yet it must say there is no log.
+14. **Capture** the toast text, the phone model and the log for every run (**Share Log** in a game's Auto-Tune result, or `adb logcat -s Dolphin:I | grep AutoTune`).
 
 Open questions that only a phone can answer:
 

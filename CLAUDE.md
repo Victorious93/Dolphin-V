@@ -16,7 +16,7 @@ It belongs to the **Victorious Arcade**, the gaming group (with Dolphin-V, Shipw
 [docs/Victorious-AutoTune-Guide.md](docs/Victorious-AutoTune-Guide.md) is the living guide: status, architecture, algorithm, the policy boundary, remaining work. Update it in the same PR as any Auto-Tune change.
 
 - Code: `Source/Android/app/src/main/java/org/dolphinemu/dolphinemu/features/autotune/`.
-- Hooks outside that folder: `NativeLibrary.GetEmulationSpeed()` and its JNI function in `Source/Android/jni/MainAndroid.cpp`, `EmulationActivity` (`EXTRA_AUTOTUNE`), `GamePropertiesDialog` (two menu items), `SettingsFragmentPresenter.addEnhanceSettings` (the automatic switch), `strings.xml` (`autotune_*`, `properties_autotune*`), and the JUnit test dependency in `app/build.gradle.kts`.
+- Hooks outside that folder: `NativeLibrary.GetEmulationSpeed()` and its JNI function in `Source/Android/jni/MainAndroid.cpp`, `EmulationActivity` (`EXTRA_AUTOTUNE`), `GamePropertiesDialog` (two menu items, Share Log button), `SettingsFragmentPresenter.addEnhanceSettings` (the automatic switch), `strings.xml` (`autotune_*`, `properties_autotune*`), and the JUnit test dependency in `app/build.gradle.kts`.
 - The tuner may only touch internal resolution, MSAA and anisotropic filtering. Adding anything else to the ladder needs a human decision first (guide section 4).
 - Tuned values go to the runtime config layer only, so they never leak into the global config. Keep it that way.
 
@@ -35,7 +35,7 @@ The debug APK is uploaded as `victorious-dolphin-debug-apk`. C++ formatting is n
 
 ## Where it stands
 
-- Finished: tuner logic with 17 unit tests, CI, speed-limit and rotation fixes, result viewer and reset, automatic first-launch mode with 8 policy tests, thermal pause with 5 tests, backend- and driver-aware fingerprint with 5 tests.
+- Finished: tuner logic with 17 unit tests, CI, speed-limit and rotation fixes, result viewer and reset, automatic first-launch mode with 8 policy tests, thermal pause with 5 tests, backend- and driver-aware fingerprint with 5 tests, in-app Share Log with 5 tests.
 - Next: on-device testing. CPU-bound detection through `GetMaxSpeed()` was ruled out (guide section 7).
 - Open: on-device testing. Nothing has run the controller, store, activity hook or JNI getter on a real phone (guide section 6 has the checklist).
 - Upstream sync: last merged in #12 (upstream `eb282819b2`, Dec 30, 2026). Sync with a plain `git merge` of upstream master in its own PR, no Victorious changes mixed in, and merge that PR with a merge commit, not a squash, so history stays shared with upstream.

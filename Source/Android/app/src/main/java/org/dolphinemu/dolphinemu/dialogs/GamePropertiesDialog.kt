@@ -4,6 +4,7 @@ package org.dolphinemu.dolphinemu.dialogs
 
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.fragment.app.DialogFragment
@@ -114,6 +115,8 @@ class GamePropertiesDialog : DialogFragment() {
         val builder = MaterialAlertDialogBuilder(context)
             .setTitle(R.string.properties_autotune_result)
 
+        builder.setNeutralButton(R.string.autotune_share_log) { _, _ -> shareAutoTuneLog() }
+
         val entry = AutoTuneStore.load(gameId)
         if (entry == null) {
             builder.setMessage(R.string.autotune_result_none)
@@ -153,6 +156,22 @@ class GamePropertiesDialog : DialogFragment() {
                 Toast.makeText(context, clearedMessage, Toast.LENGTH_SHORT).show()
             }
             .show()
+    }
+
+    /** Opens the share sheet with the recent Auto-Tune log, for bug reports and calibration. */
+    private fun shareAutoTuneLog() {
+        val context = requireContext()
+        val text = AutoTuneStore.logText()
+        if (text.isBlank()) {
+            Toast.makeText(context, R.string.autotune_log_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.autotune_log_subject))
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(intent, null))
     }
 
     private fun clearGameSettingsWithConfirmation(gameId: String) {
