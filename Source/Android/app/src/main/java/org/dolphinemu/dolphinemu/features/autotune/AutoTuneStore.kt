@@ -19,6 +19,10 @@ object AutoTuneStore {
     private const val SETTINGS_PREFS_NAME = "victorious_autotune_settings"
     private const val KEY_AUTOMATIC = "automatic"
     private const val ATTEMPTS_PREFIX = "attempts:"
+    private const val KEY_LOG = "log"
+
+    private val log = AutoTuneLog()
+    private var logLoaded = false
 
     /** Automatic mode is on unless the user turns it off. */
     const val AUTOMATIC_DEFAULT = true
@@ -95,6 +99,35 @@ object AutoTuneStore {
             return null
 
         return Entry(level, outcome, parts[5], tunedAtMs)
+    }
+
+    /** Adds a line to the shareable Auto-Tune log, with the time it was written. */
+    @Synchronized
+    fun appendLog(line: String) {
+        loadLogIfNeeded()
+        val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT)
+            .format(java.util.Date())
+        log.add("$time $line")
+    }
+
+    /** Saves the log so it survives the app being closed. Called when a run ends. */
+    @Synchronized
+    fun saveLog() {
+        loadLogIfNeeded()
+        settingsPrefs().edit().putString(KEY_LOG, log.text()).apply()
+    }
+
+    @Synchronized
+    fun logText(): String {
+        loadLogIfNeeded()
+        return log.text()
+    }
+
+    private fun loadLogIfNeeded() {
+        if (logLoaded)
+            return
+        log.restore(settingsPrefs().getString(KEY_LOG, null))
+        logLoaded = true
     }
 
     /** Removes the saved result and the automatic-run count, so automatic mode tries again. */

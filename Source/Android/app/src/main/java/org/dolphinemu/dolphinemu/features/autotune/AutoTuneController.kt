@@ -69,7 +69,7 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
             if (tuner != null &&
                 SystemClock.elapsedRealtime() - tuningStartedAtMs > MAX_TUNING_MS
             ) {
-                Log.info("[AutoTune] $gameId: no result after ${MAX_TUNING_MS / 1000} s, giving up")
+                log("[AutoTune] $gameId: no result after ${MAX_TUNING_MS / 1000} s, giving up")
                 abandonTuning(R.string.autotune_timed_out)
                 return
             }
@@ -100,12 +100,12 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
             AutoTuneLaunchPolicy.Action.TUNE_REQUESTED -> startTuning(automatic = false)
             AutoTuneLaunchPolicy.Action.TUNE_AUTOMATIC -> {
                 if (saved == AutoTuneLaunchPolicy.Saved.STALE)
-                    Log.info("[AutoTune] $gameId: saved result is for a different system build, retuning")
+                    log("[AutoTune] $gameId: saved result is for a different system build, retuning")
                 startTuning(automatic = true)
             }
             AutoTuneLaunchPolicy.Action.APPLY_SAVED -> applySaved(entry!!)
             AutoTuneLaunchPolicy.Action.REPORT_STALE -> {
-                Log.info("[AutoTune] $gameId: saved result is for a different system build, ignoring")
+                log("[AutoTune] $gameId: saved result is for a different system build, ignoring")
                 if (staleNotified.add(gameId))
                     toast(R.string.autotune_stale)
             }
@@ -121,7 +121,7 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
             // An automatic run stays quiet: the user did not ask for it, and the skip repeats
             // on every launch of that game.
             if (automatic)
-                Log.info("[AutoTune] $gameId: settings already set elsewhere, automatic run skipped")
+                log("[AutoTune] $gameId: settings already set elsewhere, automatic run skipped")
             else
                 toast(R.string.autotune_blocked_custom)
             return
@@ -140,9 +140,13 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
         tuner = newTuner
         apply(newTuner.initialStep().level)
 
-        Log.info(
+        log(
             "[AutoTune] $gameId: ${profile.tier} tier, starting at ${newTuner.initialStep().level}" +
                 if (automatic) " (automatic, attempt $automaticAttempts)" else ""
+        )
+        log(
+            "[AutoTune] $gameId: device ${profile.fingerprint}, " +
+                "${profile.totalRamMb} MB RAM, ${profile.cpuCores} cores"
         )
         toast(if (automatic) R.string.autotune_started_automatic else R.string.autotune_started)
 
@@ -154,7 +158,7 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
         if (controlledSettingsAlreadySet())
             return
 
-        Log.info("[AutoTune] $gameId: applying saved ${entry.level}")
+        log("[AutoTune] $gameId: applying saved ${entry.level}")
         apply(entry.level)
     }
 
@@ -176,6 +180,7 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
 
         running = false
         handler.removeCallbacks(tick)
+        AutoTuneStore.saveLog()
     }
 
     /** Ends an unfinished run and, if the game is still running, puts the old settings back. */
@@ -183,10 +188,11 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
         tuner = null
         running = false
         handler.removeCallbacks(tick)
+        AutoTuneStore.saveLog()
 
         if (NativeLibrary.IsRunning()) {
             originalLevel?.let { apply(it) }
-            Log.info("[AutoTune] $gameId: abandoned, restored $originalLevel")
+            log("[AutoTune] $gameId: abandoned, restored $originalLevel")
             toast(messageId)
         }
     }
@@ -198,7 +204,7 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
         if (ThermalGate.shouldPause(thermalStatus)) {
             if (!thermalPaused) {
                 thermalPaused = true
-                Log.info(
+                log(
                     "[AutoTune] $gameId: thermal status ${ThermalGate.describe(thermalStatus)}, " +
                         "pausing measurement"
                 )
@@ -211,7 +217,7 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
         }
         if (thermalPaused) {
             thermalPaused = false
-            Log.info(
+            log(
                 "[AutoTune] $gameId: thermal status ${ThermalGate.describe(thermalStatus)}, " +
                     "measuring this level again"
             )
@@ -224,7 +230,7 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
         if (speed == null) {
             if (!warnedUnjudgeableSpeed) {
                 warnedUnjudgeableSpeed = true
-                Log.info(
+                log(
                     "[AutoTune] $gameId: waiting, speed limit $speedLimit gives no target to judge by"
                 )
             }
@@ -237,7 +243,7 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
             AutoTuner.Step.Continue -> {}
             is AutoTuner.Step.Apply -> {
                 logWindow(step.report)
-                Log.info("[AutoTune] $gameId: trying ${step.level}")
+                log("[AutoTune] $gameId: trying ${step.level}")
                 apply(step.level)
             }
             is AutoTuner.Step.Done -> {
@@ -250,7 +256,7 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
     private fun logWindow(report: AutoTuner.WindowReport?) {
         report ?: return
         val stats = report.stats
-        Log.info(
+        log(
             "[AutoTune] $gameId: window level=${report.index} (${report.level}) " +
                 String.format(
                     Locale.ROOT,
@@ -280,7 +286,7 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
             )
         )
 
-        Log.info("[AutoTune] $gameId: finished with ${result.level} (${result.outcome})")
+        log("[AutoTune] $gameId: finished with ${result.level} (${result.outcome})")
 
         val messageId = when (result.outcome) {
             AutoTuner.Outcome.FITTED -> R.string.autotune_fitted
@@ -296,6 +302,12 @@ class AutoTuneController(private val context: Context, private val gameId: Strin
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
             ?: return ThermalGate.STATUS_UNKNOWN
         return powerManager.currentThermalStatus
+    }
+
+    /** Writes to logcat and to the log the user can share from the game's properties. */
+    private fun log(message: String) {
+        Log.info(message)
+        AutoTuneStore.appendLog(message)
     }
 
     private fun controlledSettingsAlreadySet(): Boolean =
